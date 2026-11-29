@@ -313,6 +313,9 @@ export interface components {
         PublicListingDetail: {
             address1: null | string;
             amenities: string[];
+            applicationFeeOffNotice?: null | string;
+            /** @default false */
+            applicationFeeRequired: boolean;
             card: components["schemas"]["PublicListingCard"];
             country: null | string;
             description: null | string;
@@ -399,6 +402,7 @@ export interface components {
             slug: null | string;
             status: string;
             storefrontClientId?: null | string;
+            turnstileSiteKey?: null | string;
         };
         StorefrontInquiryAccepted: {
             status: string;
@@ -414,6 +418,7 @@ export interface components {
             preferredTimes: null | string[];
             timeZone?: null | string;
             turnstileToken: null | string;
+            turnstileWidget?: null | string;
         };
         StorefrontListingsResponse: {
             items: components["schemas"]["PublicListingCardView"][];

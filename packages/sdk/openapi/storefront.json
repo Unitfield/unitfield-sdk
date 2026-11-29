@@ -2017,6 +2017,16 @@
           },
           "property": {
             "$ref": "#/components/schemas/PublicPropertySummary"
+          },
+          "applicationFeeRequired": {
+            "type": "boolean",
+            "default": false
+          },
+          "applicationFeeOffNotice": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -2403,6 +2413,12 @@
               "null",
               "string"
             ]
+          },
+          "turnstileSiteKey": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -2510,6 +2526,12 @@
             }
           },
           "timeZone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "turnstileWidget": {
             "type": [
               "null",
               "string"

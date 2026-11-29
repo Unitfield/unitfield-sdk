@@ -113,6 +113,15 @@ test("unitPublicKey narrows listings to one unit, on every page of an iteration"
   assert.deepEqual(calls.map((call) => call.url.searchParams.get("unitPublicKey")), ["unit-4b", "unit-4b"]);
 });
 
+test("a listing detail carries the application fee facts of its property", async () => {
+  const notice = "Rent world isn't taking application fees online right now. Contact Rent world at office@rentworld.example before you apply.";
+  const { fetch } = recorder(() => Response.json({ applicationFeeRequired: true, applicationFeeOffNotice: notice }));
+  const client = createStorefrontClient({ baseUrl, publishableKey, fetch });
+  const detail = await client.listings.get("clst_abc");
+  assert.equal(detail.applicationFeeRequired, true);
+  assert.equal(detail.applicationFeeOffNotice, notice);
+});
+
 test("path segments cannot traverse", async () => {
   const client = createStorefrontClient({ baseUrl, publishableKey, fetch: recorder().fetch });
   for (const bad of ["", "  ", ".", ".."]) {

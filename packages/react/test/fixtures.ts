@@ -41,6 +41,7 @@ export function detail(overrides: Partial<ListingSummary> = {}): ListingDetail {
     photos: [{ url: "https://images.example.test/one.jpg", alt: "Living room", isCover: true }],
     amenities: ["Laundry"],
     virtualTourUrl: null,
+    applicationFeeRequired: false,
     property: {
       propertyPublicId: card.propertyPublicId,
       name: card.propertyName,
