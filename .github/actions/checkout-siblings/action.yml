@@ -55,7 +55,7 @@ runs:
     # persist-credentials: false keeps the token out of the sibling's .git/config; nothing later needs to push or fetch from it.
     - name: Check out unitfield-dashboard at its pin
       if: steps.pins.outputs.unitfield_dashboard != ''
-      uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         repository: Unitfield/unitfield-dashboard
         ref: ${{ steps.pins.outputs.unitfield_dashboard }}
