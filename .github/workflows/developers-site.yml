@@ -12,6 +12,7 @@ name: Developer site
 #      Unitfield/unitfield-dashboard repository (contents: read, nothing else).
 #   2. Settings > Secrets and variables > Actions > Variables: add DEVELOPERS_SITE_ENABLED = true.
 # Until both exist the jobs below are skipped, not failed. A pull request from a fork never runs them and never sees the secret.
+# Dependabot pull requests are skipped too (Actions gives them no secrets); the push to main after merge builds and verifies the site with the secret.
 #
 # Deploying to Cloudflare Pages (a later step; the build job above works without it):
 #   Pages' own Git integration cannot read the private sibling, so the site is built here and the finished out/ folder is uploaded with
@@ -63,10 +64,10 @@ concurrency:
 jobs:
   build:
     name: Build and verify
-    # Off until the owner adds the secret and the variable; and never for a pull request from a fork.
+    # Off until the owner adds the secret and the variable; and never for a pull request from a fork or from Dependabot.
     if: >-
       vars.DEVELOPERS_SITE_ENABLED == 'true' &&
-      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     # This repository and its sibling sit side by side under the workspace, as they do on a developer machine.
