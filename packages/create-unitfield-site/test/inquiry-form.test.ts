@@ -3,7 +3,6 @@ import path from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createElement, type ComponentType } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createInquiry } from "./stubs/unitfield-react.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -15,15 +14,15 @@ const SAN_DIEGO = "(619) 555-0142";
 const OTHER = "(619) 555-0199";
 
 type Route = (url: string, init?: RequestInit) => Response | Promise<Response>;
-let routes: { disclosure: Route; consent: Route };
+let routes: { disclosure: Route; inquiry: Route };
 let fetchMock: ReturnType<typeof vi.fn>;
-const consentCalls = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST");
+const inquiryCalls = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST");
+const inquiryBody = (index = 0) => JSON.parse(String((inquiryCalls()[index] as [string, RequestInit])[1].body)) as Record<string, unknown>;
 
 beforeEach(() => {
-  routes = { disclosure: () => Response.json(DISCLOSURE), consent: () => new Response(null, { status: 204 }) };
-  fetchMock = vi.fn(async (url: string, init?: RequestInit) => (init?.method === "POST" ? routes.consent(url, init) : routes.disclosure(url, init)));
+  routes = { disclosure: () => Response.json(DISCLOSURE), inquiry: () => Response.json({ status: "accepted" }, { status: 202 }) };
+  fetchMock = vi.fn(async (url: string, init?: RequestInit) => (init?.method === "POST" ? routes.inquiry(url, init) : routes.disclosure(url, init)));
   vi.stubGlobal("fetch", fetchMock);
-  createInquiry.mockReset().mockResolvedValue({ status: "accepted" });
 });
 
 afterEach(() => {
@@ -128,24 +127,35 @@ describe("what a tick covers", () => {
     await showBox();
     send();
     await sent();
-    expect(createInquiry).toHaveBeenCalledOnce();
-    expect(consentCalls()).toHaveLength(0);
+    expect(inquiryCalls()).toHaveLength(1);
+    expect(inquiryBody()).not.toHaveProperty("smsConsent");
   });
 
-  it("records a ticked box for that number and wording once the inquiry went through", async () => {
+  it("posts the inquiry to this site's own route, with the ticked wording and never a token", async () => {
     renderForm();
     await showBox();
     fireEvent.click(checkbox()!);
     expect(checkbox()!.checked).toBe(true);
     send();
     await sent();
-    await waitFor(() => expect(consentCalls()).toHaveLength(1));
-    const [url, init] = consentCalls()[0] as [string, RequestInit];
-    expect(url).toBe("/api/sms-consent");
-    expect(JSON.parse(String(init.body))).toEqual({ phone: "+16195550142", disclosureVersion: "sms-v1", email: "ada@example.test" });
-    expect(init.keepalive).toBe(true);
-    expect(init.signal).toBeInstanceOf(AbortSignal);
-    expect(createInquiry.mock.invocationCallOrder[0]!).toBeLessThan(fetchMock.mock.invocationCallOrder.at(-1)!);
+    expect(inquiryCalls()).toHaveLength(1);
+    const [url] = inquiryCalls()[0] as [string, RequestInit];
+    expect(url).toBe("/api/inquiry");
+    expect(inquiryBody()).toMatchObject({ kind: "contact", name: "Ada", email: "ada@example.test", phone: SAN_DIEGO, smsConsent: { version: "sms-v1" } });
+    expect(inquiryBody()).not.toHaveProperty("consentToken");
+    expect(fetchMock.mock.calls.every(([target]) => target === "/api/inquiry" || target === "/api/sms-consent")).toBe(true);
+  });
+
+  it("never reads or shows a token the server might send back", async () => {
+    routes.inquiry = () => Response.json({ status: "accepted", smsConsent: { token: "tok_leak" } }, { status: 202 });
+    const { container } = render(createElement(InquiryForm, { mode: { kind: "development" } }));
+    fireEvent.change(field(/^Name/), { target: { value: "Ada" } });
+    fireEvent.change(field(/^Email/), { target: { value: "ada@example.test" } });
+    await showBox();
+    fireEvent.click(checkbox()!);
+    send();
+    await sent();
+    expect(container.innerHTML).not.toContain("tok_leak");
   });
 
   it("unchecks the box when the number changes, and a new number needs a fresh tick", async () => {
@@ -156,7 +166,7 @@ describe("what a tick covers", () => {
     expect(checkbox()!.checked).toBe(false);
     send();
     await sent();
-    expect(consentCalls()).toHaveLength(0);
+    expect(inquiryBody()).not.toHaveProperty("smsConsent");
   });
 
   it("does not bring the tick back when the old number is typed again, or when the box goes away and returns", async () => {
@@ -174,7 +184,7 @@ describe("what a tick covers", () => {
     expect(checkbox()!.checked).toBe(false);
     send();
     await sent();
-    expect(consentCalls()).toHaveLength(0);
+    expect(inquiryBody()).not.toHaveProperty("smsConsent");
   });
 
   it("keeps the tick when only the spelling of the same number changes", async () => {
@@ -185,54 +195,38 @@ describe("what a tick covers", () => {
     expect(checkbox()!.checked).toBe(true);
   });
 
-  it("records what the form held when it was sent, not what it was edited to while sending", async () => {
-    let finish: (value: unknown) => void = () => {};
-    createInquiry.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+  it("sends what the form held when it was sent, not what it was edited to while sending", async () => {
+    let finish: (value: Response) => void = () => {};
+    routes.inquiry = () => new Promise<Response>((resolve) => (finish = resolve));
     renderForm();
     await showBox();
     fireEvent.click(checkbox()!);
     send();
     typePhone(OTHER);
-    await act(async () => finish({ status: "accepted" }));
+    await act(async () => finish(Response.json({ status: "accepted" }, { status: 202 })));
     await sent();
-    await waitFor(() => expect(consentCalls()).toHaveLength(1));
-    expect(JSON.parse(String((consentCalls()[0] as [string, RequestInit])[1].body)).phone).toBe("+16195550142");
-  });
-
-  it("records nothing when the inquiry failed", async () => {
-    createInquiry.mockRejectedValue(new Error("down"));
-    renderForm();
-    await showBox();
-    fireEvent.click(checkbox()!);
-    send();
-    await screen.findByRole("alert");
-    expect(consentCalls()).toHaveLength(0);
+    expect(inquiryBody().phone).toBe(SAN_DIEGO);
+    expect(inquiryBody().smsConsent).toEqual({ version: "sms-v1" });
   });
 });
 
-describe("the opt-in is separate from the inquiry", () => {
-  it("shows the inquiry as sent at once, while the opt-in request is still waiting", async () => {
-    routes.consent = () => new Promise<Response>(() => {});
-    renderForm();
-    await showBox();
-    fireEvent.click(checkbox()!);
-    send();
-    expect(await sent()).toBeTruthy();
-    expect(consentCalls()).toHaveLength(1);
-    expect(screen.queryByRole("button", { name: /sending/i })).toBeNull();
-  });
-
-  it("still shows the inquiry as sent when the opt-in request fails or is refused", async () => {
-    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-    for (const consent of [() => Promise.reject(new TypeError("offline")), () => new Response(null, { status: 503 })] as Route[]) {
+describe("a refused inquiry", () => {
+  it("shows the error and lets the visitor send again", async () => {
+    for (const [status, message] of [[429, /too many/i], [400, /check your name/i], [503, /could not send/i]] as const) {
       cleanup();
-      routes.consent = consent;
+      routes.inquiry = () => Response.json({ code: "x" }, { status });
       renderForm();
       await showBox();
       fireEvent.click(checkbox()!);
       send();
-      await sent();
+      expect((await screen.findByRole("alert")).textContent).toMatch(message);
     }
-    await waitFor(() => expect(logged).toHaveBeenCalled());
+  });
+
+  it("shows the error when the request fails", async () => {
+    routes.inquiry = () => Promise.reject(new TypeError("offline"));
+    renderForm();
+    send();
+    expect((await screen.findByRole("alert")).textContent).toMatch(/something went wrong/i);
   });
 });

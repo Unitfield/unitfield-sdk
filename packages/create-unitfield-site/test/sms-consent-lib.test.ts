@@ -5,6 +5,7 @@ type Lib = {
   usPhone(value: string): string | null;
   isSameOrigin(request: Request): boolean;
   consentToRecord(ticked: { phone: string; version: string } | null, phone: string, shownVersion: string | null): { phone: string; version: string } | null;
+  consentTokenOf(answer: unknown): string | null;
   parseDisclosure(body: unknown): { version: string; text: string; links: { label: string; url: string }[] } | null;
 };
 const lib = (await import(path.join(import.meta.dirname, "..", "template", "lib", "sms-consent.ts"))) as Lib;
@@ -73,6 +74,18 @@ describe("parseDisclosure", () => {
   it("drops one that is incomplete or carries a link that is not http(s)", () => {
     for (const body of [null, "x", {}, { ...good, links: undefined }, { ...good, links: null }, { ...good, version: " " }, { ...good, text: "" }, { ...good, links: [{ label: "x", url: "javascript:alert(1)" }] }, { ...good, links: [{ label: "x", url: "/relative" }] }, { ...good, links: [{ label: 1, url: "https://example.test" }] }]) {
       expect(lib.parseDisclosure(body), JSON.stringify(body)).toBeNull();
+    }
+  });
+});
+
+describe("consentTokenOf", () => {
+  it("reads the token of the inquiry answer", () => {
+    expect(lib.consentTokenOf({ status: "accepted", smsConsent: { token: " tok_1 ", expiresAtUtc: "2026-12-05T12:30:00Z", disclosureVersion: "v1" } })).toBe("tok_1");
+  });
+
+  it("is null when the API issued none or the answer is not well formed", () => {
+    for (const answer of [null, undefined, "x", [], {}, { status: "accepted" }, { smsConsent: null }, { smsConsent: "tok" }, { smsConsent: {} }, { smsConsent: { token: 5 } }, { smsConsent: { token: "  " } }]) {
+      expect(lib.consentTokenOf(answer), JSON.stringify(answer)).toBeNull();
     }
   });
 });

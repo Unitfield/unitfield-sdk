@@ -225,7 +225,8 @@ class StorefrontInquiries {
 
   /**
    * Sends a contact or tour request. Resolves with `{ status: "accepted" }` when the API accepted it (`202`). The API
-   * answers the same for every email and for a failed Turnstile check, so there is nothing more to read back. An
+   * answers the same for every email and for a failed Turnstile check, so the one thing to read back is `smsConsent`: the single-use
+   * opt-in token (or `null`) to pass to `smsConsent.record`. Keep it on your server. An
    * invalid request is a `ValidationError`; rate limits are a `RateLimitError`.
    */
   async create(input: InquiryInput, options: MutationOptions = {}): Promise<InquiryAccepted> {
@@ -242,8 +243,9 @@ const SMS_CONSENT = "/api/v1/notifications/sms/consent";
 
 /**
  * Text-message opt-in for a public form. Both calls are anonymous: no key or cookie is sent, so they work from a server. A browser on your
- * own origin is blocked by CORS (the API allows your key's origins on `/api/storefront/v1` only), so post the visitor's choice to a route of
- * your own and call `record` from there (the starter does).
+ * own origin is blocked by CORS (the API allows your key's origins on `/api/storefront/v1` only). `record` needs the single-use token the
+ * inquiry answer carries, which must not reach a browser, so send the inquiry from your server too and call `record` right after it
+ * (the starter's `app/api/inquiry` route does).
  */
 class StorefrontSmsConsent {
   readonly #http: Transport;
@@ -257,18 +259,23 @@ class StorefrontSmsConsent {
   }
 
   /**
-   * Records that the visitor ticked the opt-in. Call it only when the box was checked, after the inquiry is sent. A failure must not fail
-   * the inquiry. Rate limits are a `RateLimitError`; an invalid number or an unknown `disclosureVersion` is a `ValidationError`.
+   * Records that the visitor ticked the opt-in. Call it only when the box was checked, after the inquiry is sent, with the
+   * `consentToken` from that inquiry's answer (`smsConsent.token`); with no token, make no call. A failure must not fail the inquiry.
+   * Rate limits are a `RateLimitError`; an invalid number, an unknown `disclosureVersion` or a refused token is a `ValidationError`.
+   *
+   * The token is single use, so this sends exactly one request: it is never retried, and an `idempotencyKey` or `retry` option is ignored.
    */
-  async record(input: SmsConsentInput, options: MutationOptions = {}): Promise<SmsConsentResult> {
+  async record(input: SmsConsentInput, options: RequestOptions = {}): Promise<SmsConsentResult> {
     const org = orgOf(input?.org);
-    for (const field of ["phone", "disclosureVersion"] as const) {
+    for (const field of ["phone", "disclosureVersion", "consentToken"] as const) {
       if (typeof input[field] !== "string" || !input[field].trim()) throw new TypeError(`${field} must be a non-empty string.`);
     }
     const source = input.source ?? "public_inquiry";
-    if (source !== "public_inquiry" && source !== "public_application") throw new TypeError('source must be "public_inquiry" or "public_application".');
+    if (source !== "public_inquiry") throw new TypeError('source must be "public_inquiry".');
     return this.#http.request<SmsConsentResult>({
       ...options,
+      idempotencyKey: undefined,
+      retry: false,
       method: "POST",
       path: `${SMS_CONSENT}/public`,
       anonymous: true,
@@ -278,6 +285,7 @@ class StorefrontSmsConsent {
         phone: input.phone.trim(),
         source,
         disclosureVersion: input.disclosureVersion.trim(),
+        consentToken: input.consentToken.trim(),
         ...(input.email?.trim() ? { email: input.email.trim() } : {}),
         ...(input.note?.trim() ? { note: input.note.trim() } : {}),
       },

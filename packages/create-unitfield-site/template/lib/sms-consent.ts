@@ -1,5 +1,5 @@
 /**
- * Pure helpers for the text-message opt-in. The inquiry form (browser) and `app/api/sms-consent/route.ts` (server) both use them, so
+ * Pure helpers for the text-message opt-in. The inquiry form (browser) and `app/api/inquiry/route.ts` (server) both use them, so
  * a number is judged the same way in both places.
  */
 
@@ -54,6 +54,16 @@ export function consentToRecord(ticked: Ticked | null, phone: string, shownVersi
   const normalized = usPhone(phone);
   if (!ticked || !normalized || !shownVersion) return null;
   return ticked.phone === normalized && ticked.version === shownVersion ? ticked : null;
+}
+
+/**
+ * The single-use opt-in token an accepted inquiry carries (`smsConsent.token`), or `null` when the API issued none (it says nothing about the
+ * number then) or the answer is not well formed. Server side only: the token never goes to a browser.
+ */
+export function consentTokenOf(answer: unknown): string | null {
+  const consent = answer && typeof answer === "object" ? (answer as { smsConsent?: unknown }).smsConsent : null;
+  const token = consent && typeof consent === "object" ? (consent as { token?: unknown }).token : null;
+  return typeof token === "string" && token.trim() ? token.trim() : null;
 }
 
 /** The consent text as the API serves it, or `null` when it is not usable (an unusable text is never shown). */

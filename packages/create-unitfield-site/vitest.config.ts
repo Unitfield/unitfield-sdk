@@ -12,7 +12,6 @@ export default defineConfig({
     alias: [
       { find: "next/server", replacement: stub("next-server.ts") },
       { find: "@unitfield/sdk", replacement: stub("unitfield-sdk.ts") },
-      { find: "@unitfield/react", replacement: stub("unitfield-react.ts") },
       { find: /^@\/lib\/storefront$/, replacement: stub("storefront.ts") },
       { find: /^@\//, replacement: `${template}/` },
     ],

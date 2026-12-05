@@ -37,16 +37,28 @@ set no `cache` mode so the HTTP cache (or a framework's, via `fetchOptions`) app
 ## Text-message opt-in
 
 A form that asks for a phone number can offer an unchecked opt-in to texts. Show the API's own consent text (it carries the operator's
-name and a version), and record the choice only when the box was ticked, after the inquiry went through. A failed `record` must not fail the inquiry.
+name and a version), and record the choice only when the box was ticked, after the inquiry went through. The opt-in needs the single-use
+token the inquiry answer carries as `smsConsent` (`{ token, expiresAtUtc, disclosureVersion }`): the API issues it only for a verified
+inquiry that carried a US or Canadian number of an organization that can text, and it is `null` in every other case. With no token, make
+no call. A failed `record` must not fail the inquiry.
 
 ```ts
 const disclosure = await storefront.smsConsent.disclosure(site.brand.slug); // { version, text, links }; NotFoundError: texting is off, hide the checkbox
 // ... visitor ticks the box under the phone field, you send the inquiry, then:
-await storefront.smsConsent.record({ org: site.brand.slug, phone, disclosureVersion: disclosure.version, email });
+const answer = await storefront.inquiries.create({ kind: "contact", name, email, phone, turnstileToken });
+if (answer.smsConsent) {
+  await storefront.smsConsent.record({ org: site.brand.slug, phone, disclosureVersion: disclosure.version, consentToken: answer.smsConsent.token, email });
+}
 ```
 
+The token is single use and short lived, so keep it on your server and never put it in a page, a prop or a log. `record` sends exactly one
+request: it is never retried, and an `idempotencyKey` or `retry` option is ignored. A refused token (expired, used, or for another number or
+version) is a `ValidationError` with code `notifications/sms-consent/token-invalid`, the same answer for every cause; the visitor can send the
+form again. Only `source: "public_inquiry"` exists: there is no text opt-in on a rental application.
+
 Both calls are anonymous (no key is sent) and US and Canadian numbers only. The API allows browser origins on the storefront routes only, so
-call them from your server: the starter's `app/api/sms-consent` route does, and its inquiry form talks to that route.
+call them from your server, and send the inquiry from your server too so the token never reaches a browser: the starter's `app/api/inquiry`
+route does (it records the opt-in right after the inquiry), and `app/api/sms-consent` serves the consent text.
 
 ## Tours
 

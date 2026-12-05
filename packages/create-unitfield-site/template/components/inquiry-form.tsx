@@ -1,7 +1,5 @@
 "use client";
 
-import { useUnitfield } from "@unitfield/react";
-import { isUnitfieldError, RateLimitError, ValidationError } from "@unitfield/sdk";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { consentToRecord, parseDisclosure, usPhone, type Disclosure, type Ticked } from "@/lib/sms-consent";
 import { Turnstile } from "./turnstile";
@@ -23,25 +21,20 @@ const PLACEHOLDER_TOKEN = "turnstile-not-configured";
 const SMS_ROUTE = "/api/sms-consent";
 const DISCLOSURE_TRIES = 3;
 const DISCLOSURE_RETRY_MS = 2000;
-const CONSENT_TIMEOUT_MS = 10_000;
+const INQUIRY_ROUTE = "/api/inquiry";
 
-/** Sends the opt-in on its own, after the inquiry stood: never awaited, bounded in time, and a failure is only logged. */
-function recordConsent(consent: Ticked, email: string) {
-  try {
-    void fetch(SMS_ROUTE, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ phone: consent.phone, disclosureVersion: consent.version, email }),
-      keepalive: true,
-      signal: AbortSignal.timeout(CONSENT_TIMEOUT_MS),
-    }).catch((error: unknown) => console.error("sms consent failed", error));
-  } catch (error) {
-    console.error("sms consent failed", error);
+/** The inquiry goes to this site's own route, which sends it on from the server. The opt-in token the API issues stays there: this form never sees it. */
+async function sendInquiry(body: Record<string, unknown>): Promise<Response> {
+  return fetch(INQUIRY_ROUTE, { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(body) });
+}
+
+class InquiryRefused extends Error {
+  constructor(readonly status: number) {
+    super(`inquiry refused: ${status}`);
   }
 }
 
 export function InquiryForm({ mode, listingPublicId, listingTitle }: { mode: InquiryMode; listingPublicId?: string; listingTitle?: string }) {
-  const { client } = useUnitfield();
   const id = useId();
   const [status, setStatus] = useState<Status>({ state: "idle" });
   const [kind, setKind] = useState<"contact" | "tour">(listingPublicId ? "tour" : "contact");
@@ -99,10 +92,9 @@ export function InquiryForm({ mode, listingPublicId, listingTitle }: { mode: Inq
     const preferred = text("preferred");
     // What the visitor agreed to is decided now, from what was on the form when they sent it: editing the form while it sends changes nothing.
     const consent = consentToRecord(ticked, text("phone"), optIn?.version ?? null);
-    const consentEmail = text("email");
     setStatus({ state: "sending" });
     try {
-      await client.inquiries.create({
+      const response = await sendInquiry({
         kind,
         name: text("name"),
         email: text("email"),
@@ -111,20 +103,22 @@ export function InquiryForm({ mode, listingPublicId, listingTitle }: { mode: Inq
         ...(listingPublicId ? { listingPublicId } : {}),
         ...(kind === "tour" && preferred ? { preferredTimes: [preferred] } : {}),
         turnstileToken,
+        // The box, not a token: the server records the opt-in with the token the API issues for this inquiry.
+        ...(consent ? { smsConsent: { version: consent.version } } : {}),
       });
+      if (!response.ok) throw new InquiryRefused(response.status);
       setStatus({ state: "sent" });
-      // The opt-in is its own record: the inquiry already stands, so the visitor is not kept waiting for it.
-      if (consent) recordConsent(consent, consentEmail);
     } catch (error) {
       // The API answers 202 for every accepted request, so an error here means the request itself was refused.
+      const refused = error instanceof InquiryRefused ? error.status : null;
       setStatus({
         state: "error",
         message:
-          error instanceof RateLimitError
+          refused === 429
             ? "Too many requests from this connection. Please try again later."
-            : error instanceof ValidationError || error instanceof TypeError
+            : refused === 400
               ? "Please check your name and email, then try again."
-              : isUnitfieldError(error)
+              : refused !== null
                 ? "We could not send your message. Please try again, or contact us directly."
                 : "Something went wrong. Please try again.",
       });

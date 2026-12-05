@@ -131,8 +131,19 @@ export type InquiryInput = {
   turnstileToken: string;
 };
 
-/** The `202` answer. It is the same for every email, whether or not the Turnstile check passed. */
+/**
+ * The `202` answer. `status` is the same for every email, whether or not the Turnstile check passed. `smsConsent` is the single-use token
+ * for the text-message opt-in (see {@link SmsConsentGrant}); it is `null` (or absent) whenever the API issued none, which says nothing
+ * about the number.
+ */
 export type InquiryAccepted = Wire<Schemas["StorefrontInquiryAccepted"]>;
+
+/**
+ * The opt-in token an accepted inquiry carries as `smsConsent`. It is issued only when the inquiry was verified and recorded and carried a
+ * US or Canadian number of an organization that can text. Single use, short lived (`expiresAtUtc`), bound to that number and to
+ * `disclosureVersion`. Keep it on your server: pass `token` to `smsConsent.record` as `consentToken` and never send it to a browser.
+ */
+export type SmsConsentGrant = { token: string; expiresAtUtc: string; disclosureVersion: string };
 
 /**
  * `GET /api/v1/notifications/sms/consent/disclosure`: the exact text to show next to an unchecked text-message opt-in, with the
@@ -148,8 +159,13 @@ export type SmsConsentInput = {
   phone: string;
   /** `version` of the {@link SmsDisclosure} the visitor saw next to the box they ticked. */
   disclosureVersion: string;
-  /** Where the box was: `public_inquiry` (default) or `public_application`. */
-  source?: "public_inquiry" | "public_application";
+  /**
+   * The single-use token from the inquiry answer (`smsConsent.token`). Required: the API refuses every opt-in without a valid one with a
+   * `ValidationError` (422 `notifications/sms-consent/token-invalid`, the same answer for every cause). Do not call without a token.
+   */
+  consentToken: string;
+  /** Where the box was: only `public_inquiry` (the default). There is no text-message opt-in on a rental application. */
+  source?: "public_inquiry";
   email?: string;
   note?: string;
 };
