@@ -1,6 +1,6 @@
 {
   "name": "create-unitfield-site",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Scaffold a Next.js site on the Unitfield storefront API: npx create-unitfield-site my-site",
   "license": "MIT",
   "type": "module",
@@ -44,7 +44,14 @@
     "property-management"
   ],
   "devDependencies": {
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
     "@types/node": "24.19.4",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "jsdom": "30.0.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "5.9.3",
     "vitest": "5.1.2"
   }

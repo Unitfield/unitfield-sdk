@@ -34,7 +34,7 @@ on npm names this exact file and the `npm-release` environment; renaming either 
 
 ### Things to keep in step by hand
 
-- **`@unitfield/react` peers `@unitfield/sdk` at `^0.1.3 || ^0.2.0`.** A caret range in 0.x covers one minor line only
+- **`@unitfield/react` peers `@unitfield/sdk` at `^0.1.3 || ^0.2.0 || ^0.3.0`.** A caret range in 0.x covers one minor line only
   (`^0.1.3` is `>=0.1.3 <0.2.0`), so when the SDK moves to a new minor, add that line to the peer range, point the dev
   dependency (and the examples) at it, and release React with a new version too: the plan skips a package whose version is
   already on npm.

@@ -81,9 +81,11 @@ that sends no key.
 
 Once a visitor types a US or Canadian number, the form shows an unchecked box with the consent text the API serves for your
 organization (name filled in, versioned) and its links. The text is never in your code; when the API has none (texting is not
-available for you) the box stays hidden. After the inquiry is sent, a ticked box is recorded through `app/api/sms-consent`, a route
-of your own that calls the API with the SDK (the browser cannot: CORS covers the storefront routes only). A failed opt-in never
-fails the inquiry. The API counts these calls by your server's address, so keep the route as it is.
+available for you) the box stays hidden. A tick belongs to the number it was made for: change the number and the box is unchecked again. After the
+inquiry is sent, a ticked box is recorded through `app/api/sms-consent`, a route of your own that calls the API with the SDK (the
+browser cannot: CORS covers the storefront routes only). The route refuses browser requests that do not come from your own site, and it never tells the
+visitor anything about the number's messaging status. A failed opt-in never fails the inquiry. The API counts these calls by your
+server's address, so keep the route as it is.
 
 ## Webhooks
 
