@@ -1,8 +1,7 @@
 "use client";
 
-import { useUnitfield } from "@unitfield/react";
-import { isUnitfieldError, RateLimitError, ValidationError } from "@unitfield/sdk";
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
+import { consentToRecord, parseDisclosure, usPhone, type Disclosure, type Ticked } from "@/lib/sms-consent";
 import { Turnstile } from "./turnstile";
 
 // How the form gets the anti-bot token the API requires (the mode is chosen in lib/inquiry.ts):
@@ -16,13 +15,70 @@ type Status = { state: "idle" } | { state: "sending" } | { state: "sent" } | { s
 
 const PLACEHOLDER_TOKEN = "turnstile-not-configured";
 
+// Text-message opt-in. The consent text comes from the API (through app/api/sms-consent), never from this file; if it is not there, the
+// checkbox stays hidden and the form works as before. Only US and Canadian numbers can be texted (lib/sms-consent.ts). A tick belongs to
+// the number and the wording it was made for: change either and the box is unchecked again.
+const SMS_ROUTE = "/api/sms-consent";
+const DISCLOSURE_TRIES = 3;
+const DISCLOSURE_RETRY_MS = 2000;
+const INQUIRY_ROUTE = "/api/inquiry";
+
+/** The inquiry goes to this site's own route, which sends it on from the server. The opt-in token the API issues stays there: this form never sees it. */
+async function sendInquiry(body: Record<string, unknown>): Promise<Response> {
+  return fetch(INQUIRY_ROUTE, { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(body) });
+}
+
+class InquiryRefused extends Error {
+  constructor(readonly status: number) {
+    super(`inquiry refused: ${status}`);
+  }
+}
+
 export function InquiryForm({ mode, listingPublicId, listingTitle }: { mode: InquiryMode; listingPublicId?: string; listingTitle?: string }) {
-  const { client } = useUnitfield();
   const id = useId();
   const [status, setStatus] = useState<Status>({ state: "idle" });
   const [kind, setKind] = useState<"contact" | "tour">(listingPublicId ? "tour" : "contact");
   const [token, setToken] = useState<string | null>(null);
   const [challenge, setChallenge] = useState(0);
+  const [phone, setPhone] = useState("");
+  // undefined: not asked yet or a try failed; null: texting is not available (the API said so); otherwise the text to show.
+  const [disclosure, setDisclosure] = useState<Disclosure | null | undefined>(undefined);
+  const [tries, setTries] = useState(0);
+  const [ticked, setTicked] = useState<Ticked | null>(null);
+  const normalizedPhone = usPhone(phone);
+  const canText = normalizedPhone !== null;
+
+  useEffect(() => {
+    if (!canText || disclosure !== undefined || tries >= DISCLOSURE_TRIES) return;
+    let cancelled = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    // A failed try is tried again a little later (a few times at most); only the API's own "not available" is final for the visit.
+    const failed = () => {
+      if (!cancelled) retry = setTimeout(() => setTries((value) => value + 1), DISCLOSURE_RETRY_MS * (tries + 1));
+    };
+    fetch(SMS_ROUTE, { headers: { accept: "application/json" } })
+      .then(async (response) => {
+        if (cancelled) return;
+        if (response.status === 404) return setDisclosure(null);
+        const parsed = response.ok ? parseDisclosure(await response.json().catch(() => null)) : null;
+        if (cancelled) return;
+        if (parsed) setDisclosure(parsed);
+        else failed();
+      })
+      .catch(failed);
+    return () => {
+      cancelled = true;
+      clearTimeout(retry);
+    };
+  }, [canText, disclosure, tries]);
+  const optIn = canText && disclosure ? disclosure : null;
+  const checked = Boolean(optIn && ticked && ticked.phone === normalizedPhone && ticked.version === optIn.version);
+
+  // A tick is for one number: when the number changes, the box is unchecked and has to be ticked again, also if the old number comes back.
+  function changePhone(value: string) {
+    setPhone(value);
+    if (usPhone(value) !== ticked?.phone) setTicked(null);
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -34,9 +90,11 @@ export function InquiryForm({ mode, listingPublicId, listingTitle }: { mode: Inq
       return;
     }
     const preferred = text("preferred");
+    // What the visitor agreed to is decided now, from what was on the form when they sent it: editing the form while it sends changes nothing.
+    const consent = consentToRecord(ticked, text("phone"), optIn?.version ?? null);
     setStatus({ state: "sending" });
     try {
-      await client.inquiries.create({
+      const response = await sendInquiry({
         kind,
         name: text("name"),
         email: text("email"),
@@ -45,18 +103,22 @@ export function InquiryForm({ mode, listingPublicId, listingTitle }: { mode: Inq
         ...(listingPublicId ? { listingPublicId } : {}),
         ...(kind === "tour" && preferred ? { preferredTimes: [preferred] } : {}),
         turnstileToken,
+        // The box, not a token: the server records the opt-in with the token the API issues for this inquiry.
+        ...(consent ? { smsConsent: { version: consent.version } } : {}),
       });
+      if (!response.ok) throw new InquiryRefused(response.status);
       setStatus({ state: "sent" });
     } catch (error) {
       // The API answers 202 for every accepted request, so an error here means the request itself was refused.
+      const refused = error instanceof InquiryRefused ? error.status : null;
       setStatus({
         state: "error",
         message:
-          error instanceof RateLimitError
+          refused === 429
             ? "Too many requests from this connection. Please try again later."
-            : error instanceof ValidationError || error instanceof TypeError
+            : refused === 400
               ? "Please check your name and email, then try again."
-              : isUnitfieldError(error)
+              : refused !== null
                 ? "We could not send your message. Please try again, or contact us directly."
                 : "Something went wrong. Please try again.",
       });
@@ -91,7 +153,25 @@ export function InquiryForm({ mode, listingPublicId, listingTitle }: { mode: Inq
       <label htmlFor={`${id}-email`}>Email</label>
       <input id={`${id}-email`} name="email" type="email" autoComplete="email" required maxLength={254} />
       <label htmlFor={`${id}-phone`}>Phone (optional)</label>
-      <input id={`${id}-phone`} name="phone" type="tel" autoComplete="tel" maxLength={40} />
+      <input id={`${id}-phone`} name="phone" type="tel" autoComplete="tel" maxLength={40} value={phone} onChange={(event) => changePhone(event.target.value)} />
+      {optIn ? (
+        <div className="sms-optin">
+          <input id={`${id}-sms`} type="checkbox" checked={checked} onChange={(event) => setTicked(event.target.checked && optIn && normalizedPhone ? { phone: normalizedPhone, version: optIn.version } : null)} />
+          <label htmlFor={`${id}-sms`}>{optIn.text}</label>
+          {optIn.links.length ? (
+            <p>
+              {optIn.links.map((link, index) => (
+                <span key={link.url}>
+                  {index ? " · " : null}
+                  <a href={link.url} target="_blank" rel="noopener noreferrer">
+                    {link.label}
+                  </a>
+                </span>
+              ))}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {kind === "tour" ? (
         <>
           <label htmlFor={`${id}-preferred`}>Preferred time (optional)</label>

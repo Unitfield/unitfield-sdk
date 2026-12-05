@@ -401,6 +401,7 @@ export interface components {
             storefrontClientId?: null | string;
         };
         StorefrontInquiryAccepted: {
+            smsConsent?: null | components["schemas"]["StorefrontSmsConsent"];
             status: string;
         };
         StorefrontInquiryRequest: {
@@ -448,6 +449,12 @@ export interface components {
             themeId: string;
             themeVersion: string;
             turnstileSiteKey?: null | string;
+        };
+        StorefrontSmsConsent: {
+            disclosureVersion: string;
+            /** Format: date-time */
+            expiresAtUtc: string;
+            token: string;
         };
         StorefrontTourPick: {
             date: string;

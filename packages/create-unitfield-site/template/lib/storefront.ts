@@ -19,6 +19,17 @@ export function storefront(): StorefrontClient {
   return client;
 }
 
+let uncached: StorefrontClient | undefined;
+
+/**
+ * For calls that must never be answered from a cache: sending an inquiry and recording a text-message opt-in. Same key and API as
+ * {@link storefront}, without Next's data cache, so a repeated request is never replayed from an earlier answer.
+ */
+export function storefrontUncached(): StorefrontClient {
+  uncached ??= createStorefrontClient({ publishableKey: publishableKey(), baseUrl: apiUrl(), fetchOptions: { cache: "no-store" } });
+  return uncached;
+}
+
 export function isNotFound(error: unknown): boolean {
   return error instanceof NotFoundError;
 }

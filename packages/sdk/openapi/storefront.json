@@ -2433,6 +2433,16 @@
         "properties": {
           "status": {
             "type": "string"
+          },
+          "smsConsent": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StorefrontSmsConsent"
+              }
+            ]
           }
         }
       },
@@ -2659,6 +2669,26 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "StorefrontSmsConsent": {
+        "required": [
+          "token",
+          "expiresAtUtc",
+          "disclosureVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "expiresAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "disclosureVersion": {
+            "type": "string"
           }
         }
       },

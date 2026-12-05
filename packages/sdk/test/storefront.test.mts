@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AuthenticationError, NotFoundError, RateLimitError, UnitfieldError, createStorefrontClient } from "../dist/index.js";
+import { AuthenticationError, NotFoundError, RateLimitError, UnitfieldError, ValidationError, createStorefrontClient } from "../dist/index.js";
 import { instantRetry, problem, recorder } from "./helpers.mts";
 
 const baseUrl = "https://api.unitfield.test";
@@ -356,4 +356,69 @@ test("tours.icsUrl builds the calendar address on the API origin, encoded", () =
   assert.equal(client.tours.icsUrl("tok_ABC-123"), "https://api.unitfield.test/gateway/api/storefront/v1/tours/ics?token=tok_ABC-123");
   assert.equal(client.tours.icsUrl("a+b/c="), "https://api.unitfield.test/gateway/api/storefront/v1/tours/ics?token=a%2Bb%2Fc%3D");
   assert.throws(() => client.tours.icsUrl(" "), /token/);
+});
+
+test("sms consent: the disclosure is read and the opt-in recorded anonymously, with the documented body", async () => {
+  const disclosure = { version: "sms-consent-2026-11-07", text: "Text me updates from Acme.", links: [{ label: "Privacy Policy", url: "https://unitfield.com/legal/privacy" }] };
+  const { calls, fetch } = recorder((call) =>
+    call.method === "GET" ? Response.json(disclosure) : Response.json({ optedIn: true, optedOut: false, canText: true, requiresStartKeyword: false }),
+  );
+  const client = createStorefrontClient({ baseUrl, publishableKey, fetch, headers: { authorization: "Bearer leaked" } });
+  assert.deepEqual(await client.smsConsent.disclosure(" acme "), disclosure);
+  const result = await client.smsConsent.record({ org: "acme", phone: " (619) 555-0142 ", disclosureVersion: disclosure.version, consentToken: " tok_single_use ", email: "ada@example.test" });
+  assert.equal(result.canText, true);
+  assert.equal(calls[0].url.pathname, "/api/v1/notifications/sms/consent/disclosure");
+  assert.equal(calls[0].url.searchParams.get("org"), "acme");
+  assert.equal(calls[1].method, "POST");
+  assert.equal(calls[1].url.pathname, "/api/v1/notifications/sms/consent/public");
+  assert.deepEqual(JSON.parse(String(calls[1].init.body)), { org: "acme", phone: "(619) 555-0142", source: "public_inquiry", disclosureVersion: disclosure.version, consentToken: "tok_single_use", email: "ada@example.test" });
+  for (const call of calls) {
+    assert.equal(call.headers.get("x-unitfield-key"), null, "anonymous: no key");
+    assert.equal(call.headers.get("authorization"), null, "anonymous: no credential");
+  }
+  assert.equal(calls[0].init.cache, undefined, "the disclosure is a public read, left to the cache");
+  assert.equal(calls[1].init.cache, "no-store", "the opt-in is never cached");
+});
+
+test("sms consent: missing fields never reach the network", async () => {
+  const { calls, fetch } = recorder();
+  const client = createStorefrontClient({ baseUrl, publishableKey, fetch });
+  await assert.rejects(client.smsConsent.disclosure(""), /org/);
+  await assert.rejects(client.smsConsent.record({ org: "acme", phone: "", disclosureVersion: "v1", consentToken: "t" }), /phone/);
+  await assert.rejects(client.smsConsent.record({ org: "acme", phone: "6195550142", disclosureVersion: " ", consentToken: "t" }), /disclosureVersion/);
+  await assert.rejects(client.smsConsent.record({ org: "acme", phone: "6195550142", disclosureVersion: "v1", consentToken: "t", source: "resident_app" as never }), /source/);
+  await assert.rejects(client.smsConsent.record({ org: "acme", phone: "6195550142", disclosureVersion: "v1", consentToken: "t", source: "public_application" as never }), /source/);
+  await assert.rejects(client.smsConsent.record({ org: "acme", phone: "6195550142", disclosureVersion: "v1" } as never), /consentToken/);
+  await assert.rejects(client.smsConsent.record({ org: "acme", phone: "6195550142", disclosureVersion: "v1", consentToken: " " }), /consentToken/);
+  assert.equal(calls.length, 0);
+});
+
+test("the inquiry answer carries the opt-in token, or null", async () => {
+  const smsConsent = { token: "tok_abc", expiresAtUtc: "2026-12-05T12:30:00Z", disclosureVersion: "sms-consent-2026-11-07" };
+  let answer: Record<string, unknown> = { status: "accepted", smsConsent };
+  const { fetch } = recorder(() => Response.json(answer, { status: 202 }));
+  const client = createStorefrontClient({ baseUrl, publishableKey, fetch });
+  const input = { kind: "contact" as const, name: "Ada", email: "ada@example.test", phone: "6195550142", turnstileToken: "t" };
+  const withToken = await client.inquiries.create(input);
+  assert.deepEqual(withToken.smsConsent, smsConsent);
+  answer = { status: "accepted", smsConsent: null };
+  assert.equal((await client.inquiries.create(input)).smsConsent, null);
+});
+
+test("sms consent: the opt-in is one request, never retried, even with an idempotency key or a retry policy", async () => {
+  const { retry } = instantRetry();
+  const { calls, fetch } = recorder(() => problem(503, { code: "Unavailable" }));
+  const client = createStorefrontClient({ baseUrl, publishableKey, fetch, retry });
+  const input = { org: "acme", phone: "6195550142", disclosureVersion: "v1", consentToken: "tok_single_use" };
+  await assert.rejects(client.smsConsent.record(input));
+  await assert.rejects(client.smsConsent.record(input, { idempotencyKey: "same-key", retry: { maxRetries: 5 } } as never));
+  assert.equal(calls.length, 2, "one request per call");
+  assert.equal(calls[1].headers.get("Idempotency-Key"), null, "no idempotency key goes out");
+});
+
+test("sms consent: a refused token is a ValidationError the caller can swallow", async () => {
+  const { calls, fetch } = recorder(() => problem(422, { code: "notifications/sms-consent/token-invalid", detail: "This opt-in could not be confirmed." }));
+  const client = createStorefrontClient({ baseUrl, publishableKey, fetch });
+  await assert.rejects(client.smsConsent.record({ org: "acme", phone: "6195550142", disclosureVersion: "v1", consentToken: "expired" }), (error: unknown) => error instanceof ValidationError);
+  assert.equal(calls.length, 1);
 });
