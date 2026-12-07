@@ -33,8 +33,7 @@ async function recordOptIn(client: StorefrontClient, input: { org: string; phone
   try {
     await client.smsConsent.record(
       { org: input.org, phone: input.phone, disclosureVersion: input.version, consentToken: input.token, ...(input.email ? { email: input.email } : {}) },
-      // keepalive: the call still goes out when the visitor leaves the page right after sending.
-      { timeoutMs: OPT_IN_TIMEOUT_MS, fetchOptions: { keepalive: true } },
+      { timeoutMs: OPT_IN_TIMEOUT_MS },
     );
   } catch (error) {
     // Only the kind of failure is logged: never the number, the email or the token.

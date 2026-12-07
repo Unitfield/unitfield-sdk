@@ -44,12 +44,18 @@ no call. A failed `record` must not fail the inquiry.
 
 ```ts
 const disclosure = await storefront.smsConsent.disclosure(site.brand.slug); // { version, text, links }; NotFoundError: texting is off, hide the checkbox
-// ... visitor ticks the box under the phone field, you send the inquiry, then:
+// Show disclosure.text and its links next to an unchecked box under the phone field. `ticked` is true only if the visitor checked it.
 const answer = await storefront.inquiries.create({ kind: "contact", name, email, phone, turnstileToken });
-if (answer.smsConsent) {
-  await storefront.smsConsent.record({ org: site.brand.slug, phone, disclosureVersion: disclosure.version, consentToken: answer.smsConsent.token, email });
+if (ticked && answer.smsConsent && answer.smsConsent.disclosureVersion === disclosure.version) {
+  try {
+    await storefront.smsConsent.record({ org: site.brand.slug, phone, disclosureVersion: disclosure.version, consentToken: answer.smsConsent.token, email });
+  } catch {
+    // The inquiry already went through. A failed opt-in records nothing and is not retried.
+  }
 }
 ```
+
+Never call `record` for a box the visitor did not check. The API cannot see your form: it records what you send as the visitor's own consent, and a token comes back for every verified inquiry with a textable number, whether the box was ticked or not.
 
 The token is single use and short lived: use it once, right after the inquiry, and never store it or put it in a page or a log. `record` sends exactly one
 request: it is never retried, and an `idempotencyKey` or `retry` option is ignored. A refused token (expired, used, or for another number or
