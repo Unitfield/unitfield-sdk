@@ -71,9 +71,11 @@ If the API cannot be reached and nothing is cached, the layout fails and `app/gl
 
 The form posts from the **browser** to the Unitfield API with your publishable key. That is deliberate: the API limits
 inquiries to 5 per hour for each key and address, so posting from your server would count every visitor as one address.
+The text-message opt-in is sent from the browser too, right after the inquiry: the API keeps the caller's address and browser as
+the evidence of the consent, so they must be the visitor's.
 
-It follows that the site's origin must be allowed on the key (for development, `http://localhost`), and that the API needs
-a Cloudflare Turnstile token with every inquiry. The token must come from the widget Unitfield made for your site, so the form
+It follows that the site's origin must be allowed on the key (for development, `http://localhost`), and that the API
+needs a Cloudflare Turnstile token with every inquiry. The token must come from the widget Unitfield made for your site, so the form
 reads that widget's site key from the API (`site.turnstileSiteKey`) and renders it. There is nothing to set. The widget works
 on your site's domains and on the origins you allowed for your key, and follows when you change them.
 

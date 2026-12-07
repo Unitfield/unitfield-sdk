@@ -131,8 +131,47 @@ export type InquiryInput = {
   turnstileToken: string;
 };
 
-/** The `202` answer. It is the same for every email, whether or not the Turnstile check passed. */
+/**
+ * The `202` answer. `status` is the same for every email, whether or not the Turnstile check passed. `smsConsent` is the single-use token
+ * for the text-message opt-in (see {@link SmsConsentGrant}); it is `null` (or absent) whenever the API issued none, which says nothing
+ * about the number.
+ */
 export type InquiryAccepted = Wire<Schemas["StorefrontInquiryAccepted"]>;
+
+/**
+ * The opt-in token an accepted inquiry carries as `smsConsent`. It is issued only when the inquiry was verified and recorded and carried a
+ * US or Canadian number of an organization that can text. Single use, short lived (`expiresAtUtc`), bound to that number and to
+ * `disclosureVersion`. Pass `token` to `smsConsent.record` as `consentToken` once, from the same browser, right after the inquiry; never store, show or log it.
+ */
+export type SmsConsentGrant = { token: string; expiresAtUtc: string; disclosureVersion: string };
+
+/**
+ * `GET /api/v1/notifications/sms/consent/disclosure`: the exact text to show next to an unchecked text-message opt-in, with the
+ * organization's name already in it. `version` names this wording; send it back with `smsConsent.record`. Never write your own copy.
+ */
+export type SmsDisclosure = { version: string; text: string; links: { label: string; url: string }[] };
+
+/** Body of `POST /api/v1/notifications/sms/consent/public`. */
+export type SmsConsentInput = {
+  /** The organization's slug (`site.brand.slug`) or id. */
+  org: string;
+  /** The number the visitor typed. US and Canadian numbers only; anything else is a `ValidationError`. */
+  phone: string;
+  /** `version` of the {@link SmsDisclosure} the visitor saw next to the box they ticked. */
+  disclosureVersion: string;
+  /**
+   * The single-use token from the inquiry answer (`smsConsent.token`). Required: the API refuses every opt-in without a valid one with a
+   * `ValidationError` (422 `notifications/sms-consent/token-invalid`, the same answer for every cause). Do not call without a token.
+   */
+  consentToken: string;
+  /** Where the box was: only `public_inquiry` (the default). There is no text-message opt-in on a rental application. */
+  source?: "public_inquiry";
+  email?: string;
+  note?: string;
+};
+
+/** What recording the opt-in did. `requiresStartKeyword`: the carrier blocked this number after a STOP, and only the person texting START lifts that. */
+export type SmsConsentResult = { optedIn: boolean; optedOut: boolean; canText: boolean; requiresStartKeyword: boolean };
 
 /*
  * Tours (`GET /tour-windows`, `POST /tours/view`, `POST /tours/answer`, `GET /tours/ics`). The shapes are the generated ones. The

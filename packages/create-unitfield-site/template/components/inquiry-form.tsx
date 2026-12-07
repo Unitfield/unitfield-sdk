@@ -1,8 +1,9 @@
 "use client";
 
 import { useUnitfield } from "@unitfield/react";
-import { isUnitfieldError, RateLimitError, ValidationError } from "@unitfield/sdk";
-import { useId, useState, type FormEvent } from "react";
+import { isUnitfieldError, NotFoundError, RateLimitError, ValidationError, type StorefrontClient } from "@unitfield/sdk";
+import { useEffect, useId, useState, type FormEvent } from "react";
+import { consentToRecord, consentTokenFor, parseDisclosure, usPhone, type Disclosure, type Ticked } from "@/lib/sms-consent";
 import { Turnstile } from "./turnstile";
 
 // How the form gets the anti-bot token the API requires (the mode is chosen in lib/inquiry.ts):
@@ -16,13 +17,81 @@ type Status = { state: "idle" } | { state: "sending" } | { state: "sent" } | { s
 
 const PLACEHOLDER_TOKEN = "turnstile-not-configured";
 
-export function InquiryForm({ mode, listingPublicId, listingTitle }: { mode: InquiryMode; listingPublicId?: string; listingTitle?: string }) {
+// Text-message opt-in. The consent text comes from the API (read from this browser), never from this file; if it is not there, the
+// checkbox stays hidden and the form works as before. Only US and Canadian numbers can be texted (lib/sms-consent.ts). A tick belongs to
+// the number and the wording it was made for: change either and the box is unchecked again.
+//
+// The inquiry and the opt-in are both sent from the visitor's browser, never relayed by your server: the API keeps the caller's address
+// and browser as the evidence of the consent, so they have to be the visitor's. The opt-in uses the single-use token the inquiry's answer
+// carries; it is used once, right after the inquiry, and is never shown, stored or logged.
+const DISCLOSURE_TRIES = 3;
+const DISCLOSURE_RETRY_MS = 2000;
+const OPT_IN_TIMEOUT_MS = 8000;
+
+/** The opt-in is its own record: the inquiry already stands, so nothing here throws, retries (the token works once) or changes what the visitor sees. */
+async function recordOptIn(client: StorefrontClient, input: { org: string; phone: string; version: string; email: string; token: string }): Promise<void> {
+  try {
+    await client.smsConsent.record(
+      { org: input.org, phone: input.phone, disclosureVersion: input.version, consentToken: input.token, ...(input.email ? { email: input.email } : {}) },
+      { timeoutMs: OPT_IN_TIMEOUT_MS },
+    );
+  } catch (error) {
+    // Only the kind of failure is logged: never the number, the email or the token.
+    console.error("sms consent failed", error instanceof Error ? error.name : "error");
+  }
+}
+
+/** `org` is your organization's slug (`site.brand.slug`): the text-message consent text and opt-in are asked for it. */
+export function InquiryForm({ mode, org, listingPublicId, listingTitle }: { mode: InquiryMode; org: string; listingPublicId?: string; listingTitle?: string }) {
   const { client } = useUnitfield();
   const id = useId();
   const [status, setStatus] = useState<Status>({ state: "idle" });
   const [kind, setKind] = useState<"contact" | "tour">(listingPublicId ? "tour" : "contact");
   const [token, setToken] = useState<string | null>(null);
   const [challenge, setChallenge] = useState(0);
+  const [phone, setPhone] = useState("");
+  // undefined: not asked yet or a try failed; null: texting is not available (the API said so); otherwise the text to show.
+  const [disclosure, setDisclosure] = useState<Disclosure | null | undefined>(undefined);
+  const [tries, setTries] = useState(0);
+  const [ticked, setTicked] = useState<Ticked | null>(null);
+  const normalizedPhone = usPhone(phone);
+  const canText = normalizedPhone !== null;
+
+  useEffect(() => {
+    if (!canText || disclosure !== undefined || tries >= DISCLOSURE_TRIES) return;
+    let cancelled = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    // A failed try is tried again a little later (a few times at most); only the API's own "not available" is final for the visit.
+    const failed = () => {
+      if (!cancelled) retry = setTimeout(() => setTries((value) => value + 1), DISCLOSURE_RETRY_MS * (tries + 1));
+    };
+    client.smsConsent
+      .disclosure(org, { timeoutMs: OPT_IN_TIMEOUT_MS })
+      .then((body) => {
+        if (cancelled) return;
+        const parsed = parseDisclosure(body);
+        if (parsed) setDisclosure(parsed);
+        else failed();
+      })
+      // Only "not available" (the API's 404) is final for the visit; anything else is tried again.
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        if (error instanceof NotFoundError) setDisclosure(null);
+        else failed();
+      });
+    return () => {
+      cancelled = true;
+      clearTimeout(retry);
+    };
+  }, [client, org, canText, disclosure, tries]);
+  const optIn = canText && disclosure ? disclosure : null;
+  const checked = Boolean(optIn && ticked && ticked.phone === normalizedPhone && ticked.version === optIn.version);
+
+  // A tick is for one number: when the number changes, the box is unchecked and has to be ticked again, also if the old number comes back.
+  function changePhone(value: string) {
+    setPhone(value);
+    if (usPhone(value) !== ticked?.phone) setTicked(null);
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -34,9 +103,11 @@ export function InquiryForm({ mode, listingPublicId, listingTitle }: { mode: Inq
       return;
     }
     const preferred = text("preferred");
+    // What the visitor agreed to is decided now, from what was on the form when they sent it: editing the form while it sends changes nothing.
+    const consent = consentToRecord(ticked, text("phone"), optIn?.version ?? null);
     setStatus({ state: "sending" });
     try {
-      await client.inquiries.create({
+      const answer = await client.inquiries.create({
         kind,
         name: text("name"),
         email: text("email"),
@@ -47,6 +118,13 @@ export function InquiryForm({ mode, listingPublicId, listingTitle }: { mode: Inq
         turnstileToken,
       });
       setStatus({ state: "sent" });
+      // The visitor is done here: the opt-in runs on its own and never holds the form on "Sending…". No token, no call: a token is issued
+      // only for a verified inquiry with a textable number, and a box ticked for another wording than the token's is not sent.
+      if (consent) {
+        const consentToken = consentTokenFor(answer, consent.version);
+        if (consentToken) void recordOptIn(client, { org, phone: text("phone"), version: consent.version, email: text("email"), token: consentToken });
+        else if (answer.smsConsent) console.warn("sms consent not recorded: the wording changed since the box was shown");
+      }
     } catch (error) {
       // The API answers 202 for every accepted request, so an error here means the request itself was refused.
       setStatus({
@@ -91,7 +169,25 @@ export function InquiryForm({ mode, listingPublicId, listingTitle }: { mode: Inq
       <label htmlFor={`${id}-email`}>Email</label>
       <input id={`${id}-email`} name="email" type="email" autoComplete="email" required maxLength={254} />
       <label htmlFor={`${id}-phone`}>Phone (optional)</label>
-      <input id={`${id}-phone`} name="phone" type="tel" autoComplete="tel" maxLength={40} />
+      <input id={`${id}-phone`} name="phone" type="tel" autoComplete="tel" maxLength={40} value={phone} onChange={(event) => changePhone(event.target.value)} />
+      {optIn ? (
+        <div className="sms-optin">
+          <input id={`${id}-sms`} type="checkbox" checked={checked} onChange={(event) => setTicked(event.target.checked && optIn && normalizedPhone ? { phone: normalizedPhone, version: optIn.version } : null)} />
+          <label htmlFor={`${id}-sms`}>{optIn.text}</label>
+          {optIn.links.length ? (
+            <p>
+              {optIn.links.map((link, index) => (
+                <span key={link.url}>
+                  {index ? " · " : null}
+                  <a href={link.url} target="_blank" rel="noopener noreferrer">
+                    {link.label}
+                  </a>
+                </span>
+              ))}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {kind === "tour" ? (
         <>
           <label htmlFor={`${id}-preferred`}>Preferred time (optional)</label>

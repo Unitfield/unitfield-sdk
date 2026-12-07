@@ -16,7 +16,7 @@ npm run typecheck
 1. In Unitfield open **Website > Developers**, create a **Test** key and copy it into `.env.local` as
    `UNITFIELD_PUBLISHABLE_KEY` (the scaffolder created the file from `.env.example`).
 2. Add the address you develop on to the key's **Allowed origins**: `http://localhost` works on any port with a test key.
-   The browser talks to the API directly only from the inquiry form; pages are fetched by the server and need no origin.
+   The browser talks to the API directly from the inquiry form (the inquiry, the consent text and the text-message opt-in); pages are fetched by the server and need no origin.
 3. `npm run dev`.
 
 The publishable key is public by design: it can read your public listings, send an inquiry and start a sign-in, nothing more. Keep the
@@ -75,6 +75,19 @@ one) never sends anything.
 Without a site key from the API, a development build sends a placeholder token (accepted only by an API that has Turnstile
 switched off) and a production build shows your contact details instead of the form. `TURNSTILE_SITE_KEY` stands in for an API
 that sends no key.
+
+### Text-message opt-in
+
+Once a visitor types a US or Canadian number, the form shows an unchecked box with the consent text the API serves for your
+organization (name filled in, versioned) and its links. The text is never in your code; when the API has none (texting is not
+available for you) the box stays hidden. A tick belongs to the number it was made for: change the number and the box is unchecked again.
+
+The whole opt-in runs in the visitor's browser: the API stores the caller's IP address and browser as the evidence of the consent, so a
+call relayed by your server would record the server's. The form reads the consent text from the API, posts the inquiry, and then, for a
+ticked box, posts the opt-in once with the single-use token the inquiry's answer carries (`smsConsent`; issued only when the anti-bot
+check passed and the number can be texted). It makes no call when there is no token or the token is for another wording than the one
+ticked, never retries (the token works once), gives up after eight seconds, and never shows, stores or logs the token. A failed opt-in
+never fails the inquiry or holds the form up. Your site's origin must be allowed on the key for these calls, as for the inquiry.
 
 ## Webhooks
 
