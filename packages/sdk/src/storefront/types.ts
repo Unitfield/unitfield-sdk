@@ -141,7 +141,7 @@ export type InquiryAccepted = Wire<Schemas["StorefrontInquiryAccepted"]>;
 /**
  * The opt-in token an accepted inquiry carries as `smsConsent`. It is issued only when the inquiry was verified and recorded and carried a
  * US or Canadian number of an organization that can text. Single use, short lived (`expiresAtUtc`), bound to that number and to
- * `disclosureVersion`. Keep it on your server: pass `token` to `smsConsent.record` as `consentToken` and never send it to a browser.
+ * `disclosureVersion`. Pass `token` to `smsConsent.record` as `consentToken` once, from the same browser, right after the inquiry; never store, show or log it.
  */
 export type SmsConsentGrant = { token: string; expiresAtUtc: string; disclosureVersion: string };
 

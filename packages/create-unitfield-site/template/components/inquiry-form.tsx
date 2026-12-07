@@ -1,7 +1,9 @@
 "use client";
 
+import { useUnitfield } from "@unitfield/react";
+import { isUnitfieldError, NotFoundError, RateLimitError, ValidationError, type StorefrontClient } from "@unitfield/sdk";
 import { useEffect, useId, useState, type FormEvent } from "react";
-import { consentToRecord, parseDisclosure, usPhone, type Disclosure, type Ticked } from "@/lib/sms-consent";
+import { consentToRecord, consentTokenFor, parseDisclosure, usPhone, type Disclosure, type Ticked } from "@/lib/sms-consent";
 import { Turnstile } from "./turnstile";
 
 // How the form gets the anti-bot token the API requires (the mode is chosen in lib/inquiry.ts):
@@ -15,26 +17,34 @@ type Status = { state: "idle" } | { state: "sending" } | { state: "sent" } | { s
 
 const PLACEHOLDER_TOKEN = "turnstile-not-configured";
 
-// Text-message opt-in. The consent text comes from the API (through app/api/sms-consent), never from this file; if it is not there, the
+// Text-message opt-in. The consent text comes from the API (read from this browser), never from this file; if it is not there, the
 // checkbox stays hidden and the form works as before. Only US and Canadian numbers can be texted (lib/sms-consent.ts). A tick belongs to
 // the number and the wording it was made for: change either and the box is unchecked again.
-const SMS_ROUTE = "/api/sms-consent";
+//
+// The inquiry and the opt-in are both sent from the visitor's browser, never relayed by your server: the API keeps the caller's address
+// and browser as the evidence of the consent, so they have to be the visitor's. The opt-in uses the single-use token the inquiry's answer
+// carries; it is used once, right after the inquiry, and is never shown, stored or logged.
 const DISCLOSURE_TRIES = 3;
 const DISCLOSURE_RETRY_MS = 2000;
-const INQUIRY_ROUTE = "/api/inquiry";
+const OPT_IN_TIMEOUT_MS = 8000;
 
-/** The inquiry goes to this site's own route, which sends it on from the server. The opt-in token the API issues stays there: this form never sees it. */
-async function sendInquiry(body: Record<string, unknown>): Promise<Response> {
-  return fetch(INQUIRY_ROUTE, { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(body) });
-}
-
-class InquiryRefused extends Error {
-  constructor(readonly status: number) {
-    super(`inquiry refused: ${status}`);
+/** The opt-in is its own record: the inquiry already stands, so nothing here throws, retries (the token works once) or changes what the visitor sees. */
+async function recordOptIn(client: StorefrontClient, input: { org: string; phone: string; version: string; email: string; token: string }): Promise<void> {
+  try {
+    await client.smsConsent.record(
+      { org: input.org, phone: input.phone, disclosureVersion: input.version, consentToken: input.token, ...(input.email ? { email: input.email } : {}) },
+      // keepalive: the call still goes out when the visitor leaves the page right after sending.
+      { timeoutMs: OPT_IN_TIMEOUT_MS, fetchOptions: { keepalive: true } },
+    );
+  } catch (error) {
+    // Only the kind of failure is logged: never the number, the email or the token.
+    console.error("sms consent failed", error instanceof Error ? error.name : "error");
   }
 }
 
-export function InquiryForm({ mode, listingPublicId, listingTitle }: { mode: InquiryMode; listingPublicId?: string; listingTitle?: string }) {
+/** `org` is your organization's slug (`site.brand.slug`): the text-message consent text and opt-in are asked for it. */
+export function InquiryForm({ mode, org, listingPublicId, listingTitle }: { mode: InquiryMode; org: string; listingPublicId?: string; listingTitle?: string }) {
+  const { client } = useUnitfield();
   const id = useId();
   const [status, setStatus] = useState<Status>({ state: "idle" });
   const [kind, setKind] = useState<"contact" | "tour">(listingPublicId ? "tour" : "contact");
@@ -56,21 +66,25 @@ export function InquiryForm({ mode, listingPublicId, listingTitle }: { mode: Inq
     const failed = () => {
       if (!cancelled) retry = setTimeout(() => setTries((value) => value + 1), DISCLOSURE_RETRY_MS * (tries + 1));
     };
-    fetch(SMS_ROUTE, { headers: { accept: "application/json" } })
-      .then(async (response) => {
+    client.smsConsent
+      .disclosure(org, { timeoutMs: OPT_IN_TIMEOUT_MS })
+      .then((body) => {
         if (cancelled) return;
-        if (response.status === 404) return setDisclosure(null);
-        const parsed = response.ok ? parseDisclosure(await response.json().catch(() => null)) : null;
-        if (cancelled) return;
+        const parsed = parseDisclosure(body);
         if (parsed) setDisclosure(parsed);
         else failed();
       })
-      .catch(failed);
+      // Only "not available" (the API's 404) is final for the visit; anything else is tried again.
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        if (error instanceof NotFoundError) setDisclosure(null);
+        else failed();
+      });
     return () => {
       cancelled = true;
       clearTimeout(retry);
     };
-  }, [canText, disclosure, tries]);
+  }, [client, org, canText, disclosure, tries]);
   const optIn = canText && disclosure ? disclosure : null;
   const checked = Boolean(optIn && ticked && ticked.phone === normalizedPhone && ticked.version === optIn.version);
 
@@ -94,7 +108,7 @@ export function InquiryForm({ mode, listingPublicId, listingTitle }: { mode: Inq
     const consent = consentToRecord(ticked, text("phone"), optIn?.version ?? null);
     setStatus({ state: "sending" });
     try {
-      const response = await sendInquiry({
+      const answer = await client.inquiries.create({
         kind,
         name: text("name"),
         email: text("email"),
@@ -103,22 +117,25 @@ export function InquiryForm({ mode, listingPublicId, listingTitle }: { mode: Inq
         ...(listingPublicId ? { listingPublicId } : {}),
         ...(kind === "tour" && preferred ? { preferredTimes: [preferred] } : {}),
         turnstileToken,
-        // The box, not a token: the server records the opt-in with the token the API issues for this inquiry.
-        ...(consent ? { smsConsent: { version: consent.version } } : {}),
       });
-      if (!response.ok) throw new InquiryRefused(response.status);
       setStatus({ state: "sent" });
+      // The visitor is done here: the opt-in runs on its own and never holds the form on "Sending…". No token, no call: a token is issued
+      // only for a verified inquiry with a textable number, and a box ticked for another wording than the token's is not sent.
+      if (consent) {
+        const consentToken = consentTokenFor(answer, consent.version);
+        if (consentToken) void recordOptIn(client, { org, phone: text("phone"), version: consent.version, email: text("email"), token: consentToken });
+        else if (answer.smsConsent) console.warn("sms consent not recorded: the wording changed since the box was shown");
+      }
     } catch (error) {
       // The API answers 202 for every accepted request, so an error here means the request itself was refused.
-      const refused = error instanceof InquiryRefused ? error.status : null;
       setStatus({
         state: "error",
         message:
-          refused === 429
+          error instanceof RateLimitError
             ? "Too many requests from this connection. Please try again later."
-            : refused === 400
+            : error instanceof ValidationError || error instanceof TypeError
               ? "Please check your name and email, then try again."
-              : refused !== null
+              : isUnitfieldError(error)
                 ? "We could not send your message. Please try again, or contact us directly."
                 : "Something went wrong. Please try again.",
       });

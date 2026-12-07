@@ -20,7 +20,7 @@ export default async function ContactPage() {
           {contact.phone ? <a href={`tel:${contact.phone.replace(/[^+\d]/g, "")}`}>{contact.phone}</a> : null}
         </p>
       ) : null}
-      {mode.kind === "off" ? <p className="muted">Write or call us using the details above.</p> : <InquiryForm mode={mode} />}
+      {mode.kind === "off" ? <p className="muted">Write or call us using the details above.</p> : <InquiryForm mode={mode} org={brand.slug} />}
     </div>
   );
 }

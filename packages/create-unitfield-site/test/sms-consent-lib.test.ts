@@ -3,14 +3,11 @@ import { describe, expect, it } from "vitest";
 
 type Lib = {
   usPhone(value: string): string | null;
-  isSameOrigin(request: Request): boolean;
   consentToRecord(ticked: { phone: string; version: string } | null, phone: string, shownVersion: string | null): { phone: string; version: string } | null;
-  consentTokenOf(answer: unknown): string | null;
+  consentTokenFor(answer: unknown, tickedVersion: string): string | null;
   parseDisclosure(body: unknown): { version: string; text: string; links: { label: string; url: string }[] } | null;
 };
 const lib = (await import(path.join(import.meta.dirname, "..", "template", "lib", "sms-consent.ts"))) as Lib;
-
-const asRequest = (headers: Record<string, string>, url = "https://site.test/api/sms-consent") => new Request(url, { method: "POST", headers });
 
 describe("usPhone", () => {
   it("accepts US and Canadian numbers in the usual spellings and normalizes them", () => {
@@ -30,24 +27,6 @@ describe("usPhone", () => {
     for (const value of ["", "   ", "619-555-CALL", "6a1b9c5d5e5f0g1h4i2", "619 555 014", "019 555 0142", "619 055 0142", "619-555-0142 ext 5", "+6195550142", "6195550142+"]) {
       expect(lib.usPhone(value), value).toBeNull();
     }
-  });
-});
-
-describe("isSameOrigin", () => {
-  it("accepts the site's own origin", () => {
-    expect(lib.isSameOrigin(asRequest({ origin: "https://site.test" }))).toBe(true);
-  });
-
-  it("rejects a missing, null, malformed or foreign Origin without throwing", () => {
-    for (const origin of [undefined, "null", "not a url", "", "https://evil.test", "https://site.test.evil.test", "http://site.test", "https://site.test:8443"]) {
-      expect(lib.isSameOrigin(asRequest(origin === undefined ? {} : { origin })), String(origin)).toBe(false);
-    }
-  });
-
-  it("goes by the address the visitor used when a proxy forwards the request", () => {
-    const proxied = (origin: string) => asRequest({ origin, "x-forwarded-host": "www.example.test", "x-forwarded-proto": "https" }, "http://localhost:3000/api/sms-consent");
-    expect(lib.isSameOrigin(proxied("https://www.example.test"))).toBe(true);
-    expect(lib.isSameOrigin(proxied("http://localhost:3000"))).toBe(false);
   });
 });
 
@@ -78,14 +57,22 @@ describe("parseDisclosure", () => {
   });
 });
 
-describe("consentTokenOf", () => {
-  it("reads the token of the inquiry answer", () => {
-    expect(lib.consentTokenOf({ status: "accepted", smsConsent: { token: " tok_1 ", expiresAtUtc: "2026-12-05T12:30:00Z", disclosureVersion: "v1" } })).toBe("tok_1");
+describe("consentTokenFor", () => {
+  const issued = (extra: Record<string, unknown> = {}) => ({ status: "accepted", smsConsent: { token: " tok_1 ", expiresAtUtc: "2026-12-05T12:30:00Z", disclosureVersion: "v1", ...extra } });
+
+  it("reads the token of the inquiry answer when it was issued for the wording that was ticked", () => {
+    expect(lib.consentTokenFor(issued(), "v1")).toBe("tok_1");
+  });
+
+  it("is null when the token was issued for another wording, or the answer names none", () => {
+    expect(lib.consentTokenFor(issued(), "v2")).toBeNull();
+    expect(lib.consentTokenFor(issued({ disclosureVersion: undefined }), "v1")).toBeNull();
+    expect(lib.consentTokenFor(issued({ disclosureVersion: 1 }), "v1")).toBeNull();
   });
 
   it("is null when the API issued none or the answer is not well formed", () => {
-    for (const answer of [null, undefined, "x", [], {}, { status: "accepted" }, { smsConsent: null }, { smsConsent: "tok" }, { smsConsent: {} }, { smsConsent: { token: 5 } }, { smsConsent: { token: "  " } }]) {
-      expect(lib.consentTokenOf(answer), JSON.stringify(answer)).toBeNull();
+    for (const answer of [null, undefined, "x", [], {}, { status: "accepted" }, { smsConsent: null }, { smsConsent: "tok" }, { smsConsent: {} }, { smsConsent: { token: 5 } }, { smsConsent: { token: "  ", disclosureVersion: "v1" } }]) {
+      expect(lib.consentTokenFor(answer, "v1"), JSON.stringify(answer)).toBeNull();
     }
   });
 });

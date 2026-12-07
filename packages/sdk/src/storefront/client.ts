@@ -226,7 +226,7 @@ class StorefrontInquiries {
   /**
    * Sends a contact or tour request. Resolves with `{ status: "accepted" }` when the API accepted it (`202`). The API
    * answers the same for every email and for a failed Turnstile check, so the one thing to read back is `smsConsent`: the single-use
-   * opt-in token (or `null`) to pass to `smsConsent.record`. Keep it on your server. An
+   * opt-in token (or `null`) to pass to `smsConsent.record`. Send the inquiry from the visitor's browser (see `smsConsent`). An
    * invalid request is a `ValidationError`; rate limits are a `RateLimitError`.
    */
   async create(input: InquiryInput, options: MutationOptions = {}): Promise<InquiryAccepted> {
@@ -242,10 +242,10 @@ class StorefrontInquiries {
 const SMS_CONSENT = "/api/v1/notifications/sms/consent";
 
 /**
- * Text-message opt-in for a public form. Both calls are anonymous: no key or cookie is sent, so they work from a server. A browser on your
- * own origin is blocked by CORS (the API allows your key's origins on `/api/storefront/v1` only). `record` needs the single-use token the
- * inquiry answer carries, which must not reach a browser, so send the inquiry from your server too and call `record` right after it
- * (the starter's `app/api/inquiry` route does).
+ * Text-message opt-in for a public form. Both calls are anonymous: no key or cookie is sent. Make them from the visitor's browser: the API
+ * allows your key's origins on these two routes (and on `/api/storefront/v1`), and it stores the caller's IP address and user agent as the
+ * evidence of the consent, so a call relayed by your server would put the server's there. `record` needs the single-use token the inquiry
+ * answer carries: send the inquiry from the browser as well, and call `record` right after it (the starter's inquiry form does).
  */
 class StorefrontSmsConsent {
   readonly #http: Transport;

@@ -1,9 +1,7 @@
 import { vi } from "vitest";
 
-export const siteGet = vi.fn();
+// The three storefront calls the inquiry form makes, as mocks the tests steer. The form reaches them through `useUnitfield()` (test/stubs/unitfield-react.ts).
 export const disclosure = vi.fn();
 export const record = vi.fn();
 export const createInquiry = vi.fn();
-const client = () => ({ site: { get: siteGet }, smsConsent: { disclosure, record }, inquiries: { create: createInquiry } });
-export const storefront = client;
-export const storefrontUncached = client;
+export const client = { smsConsent: { disclosure, record }, inquiries: { create: createInquiry } };

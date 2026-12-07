@@ -25,7 +25,7 @@ export default async function ListingPage({ params }: Props) {
   const { listingId } = await params;
   const { card, description, photos, amenities, address1, postalCode, property, virtualTourUrl } = await load(listingId);
   const site = await storefront().site.get();
-  const { contact } = site;
+  const { contact, brand } = site;
   const mode = inquiryMode(site);
 
   return (
@@ -102,7 +102,7 @@ export default async function ListingPage({ params }: Props) {
             {contact.phone ? ` or call ${contact.phone}` : ""}.
           </p>
         ) : (
-          <InquiryForm mode={mode} listingPublicId={card.listingPublicId} listingTitle={card.title} />
+          <InquiryForm mode={mode} org={brand.slug} listingPublicId={card.listingPublicId} listingTitle={card.title} />
         )}
       </section>
     </article>

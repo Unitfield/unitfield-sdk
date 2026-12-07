@@ -1,6 +1,6 @@
 /**
- * Pure helpers for the text-message opt-in. The inquiry form (browser) and `app/api/inquiry/route.ts` (server) both use them, so
- * a number is judged the same way in both places.
+ * Pure helpers for the text-message opt-in, used by the inquiry form. The whole opt-in runs in the visitor's browser: the API stores the
+ * caller's address and browser as the evidence of the consent, so it must be the visitor's, not your server's.
  */
 
 // North American area codes that are not in the United States or Canada (Caribbean countries share +1). The API's own check is the
@@ -26,24 +26,6 @@ export function usPhone(value: string): string | null {
   return `+1${national}`;
 }
 
-/**
- * Whether a browser request came from this site itself: the `Origin` header must be present and be the same scheme, host and port as the
- * site's own address. A missing, `null` or malformed `Origin` is never the site. Behind a proxy the address the visitor used is in the
- * forwarded headers, so those win over the URL the server was reached at.
- */
-export function isSameOrigin(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return false;
-  try {
-    const own = new URL(request.url);
-    const host = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || request.headers.get("host") || own.host;
-    const protocol = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || own.protocol.replace(/:$/, "");
-    return new URL(origin).origin === new URL(`${protocol}://${host}`).origin;
-  } catch {
-    return false;
-  }
-}
-
 export type Ticked = { phone: string; version: string };
 
 /**
@@ -57,13 +39,17 @@ export function consentToRecord(ticked: Ticked | null, phone: string, shownVersi
 }
 
 /**
- * The single-use opt-in token an accepted inquiry carries (`smsConsent.token`), or `null` when the API issued none (it says nothing about the
- * number then) or the answer is not well formed. Server side only: the token never goes to a browser.
+ * The single-use opt-in token an accepted inquiry carries (`smsConsent.token`) for the wording the visitor ticked, or `null` when no call
+ * may be made: the API issued none (it says nothing about the number then), the answer is not well formed, or the token was issued for
+ * another wording than the one ticked (the API would refuse it, so nothing is sent).
  */
-export function consentTokenOf(answer: unknown): string | null {
+export function consentTokenFor(answer: unknown, tickedVersion: string): string | null {
   const consent = answer && typeof answer === "object" ? (answer as { smsConsent?: unknown }).smsConsent : null;
-  const token = consent && typeof consent === "object" ? (consent as { token?: unknown }).token : null;
-  return typeof token === "string" && token.trim() ? token.trim() : null;
+  if (!consent || typeof consent !== "object") return null;
+  const { token, disclosureVersion } = consent as { token?: unknown; disclosureVersion?: unknown };
+  if (typeof token !== "string" || !token.trim()) return null;
+  if (typeof disclosureVersion !== "string" || disclosureVersion.trim() !== tickedVersion.trim()) return null;
+  return token.trim();
 }
 
 /** The consent text as the API serves it, or `null` when it is not usable (an unusable text is never shown). */

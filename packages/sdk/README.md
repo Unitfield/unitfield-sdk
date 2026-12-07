@@ -51,14 +51,16 @@ if (answer.smsConsent) {
 }
 ```
 
-The token is single use and short lived, so keep it on your server and never put it in a page, a prop or a log. `record` sends exactly one
+The token is single use and short lived: use it once, right after the inquiry, and never store it or put it in a page or a log. `record` sends exactly one
 request: it is never retried, and an `idempotencyKey` or `retry` option is ignored. A refused token (expired, used, or for another number or
 version) is a `ValidationError` with code `notifications/sms-consent/token-invalid`, the same answer for every cause; the visitor can send the
 form again. Only `source: "public_inquiry"` exists: there is no text opt-in on a rental application.
 
-Both calls are anonymous (no key is sent) and US and Canadian numbers only. The API allows browser origins on the storefront routes only, so
-call them from your server, and send the inquiry from your server too so the token never reaches a browser: the starter's `app/api/inquiry`
-route does (it records the opt-in right after the inquiry), and `app/api/sms-consent` serves the consent text.
+Both calls are anonymous (no key is sent) and US and Canadian numbers only. **Make them, and the inquiry, from the visitor's browser,
+not from your server.** The API keeps the caller's IP address and user agent as the evidence of the consent, so a call relayed by your
+server would record the server's. It allows your key's origins on `consent/disclosure` and `consent/public` for that reason, as on the
+storefront routes, and counts the inquiry limit per visitor address. The starter's inquiry form does exactly this: the inquiry, then the
+opt-in with an eight-second timeout, which never holds the form up.
 
 ## Tours
 

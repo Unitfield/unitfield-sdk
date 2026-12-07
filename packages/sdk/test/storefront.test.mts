@@ -359,7 +359,7 @@ test("tours.icsUrl builds the calendar address on the API origin, encoded", () =
 });
 
 test("sms consent: the disclosure is read and the opt-in recorded anonymously, with the documented body", async () => {
-  const disclosure = { version: "sms-consent-2026-11-07", text: "Text me updates from Acme.", links: [{ label: "Privacy Policy", url: "https://unitfield.com/legal/privacy" }] };
+  const disclosure = { version: "sms-consent-2026-11-07", text: "Text me updates from Acme.", links: [{ label: "Privacy Policy", url: "https://unitfield.com/privacy" }] };
   const { calls, fetch } = recorder((call) =>
     call.method === "GET" ? Response.json(disclosure) : Response.json({ optedIn: true, optedOut: false, canText: true, requiresStartKeyword: false }),
   );

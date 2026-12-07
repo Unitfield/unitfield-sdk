@@ -16,7 +16,7 @@ npm run typecheck
 1. In Unitfield open **Website > Developers**, create a **Test** key and copy it into `.env.local` as
    `UNITFIELD_PUBLISHABLE_KEY` (the scaffolder created the file from `.env.example`).
 2. Add the address you develop on to the key's **Allowed origins**: `http://localhost` works on any port with a test key.
-   The Turnstile widget of the inquiry form runs in the browser on that origin; pages and the inquiry itself are sent by the server.
+   The browser talks to the API directly from the inquiry form (the inquiry, the consent text and the text-message opt-in); pages are fetched by the server and need no origin.
 3. `npm run dev`.
 
 The publishable key is public by design: it can read your public listings, send an inquiry and start a sign-in, nothing more. Keep the
@@ -34,8 +34,6 @@ other values in `.env.local` (git ignores it) and set them in your host's enviro
 | `app/api/unitfield/webhook/route.ts` | Optional: drops the cached API reads when Unitfield tells you something changed. |
 | `lib/storefront.ts` | The SDK client. Reads are cached for 60 seconds under one tag. |
 | `lib/session.ts` | The sealed httpOnly cookie that holds the customer's tokens. |
-| `app/api/inquiry/route.ts` | Receives the inquiry form, sends it to the API from your server and, for a ticked text-message box, records the opt-in with the token the API issued for that inquiry. |
-| `app/api/sms-consent/route.ts` | Serves the API's consent text shown next to the opt-in box under the phone field. |
 | `components/` | The header, footer, listing card and inquiry form. |
 
 The listing markup uses the headless parts of `@unitfield/react` (`ListingGrid`, `ListingPrice`, `ApplyButton`, ...), which
@@ -84,13 +82,12 @@ Once a visitor types a US or Canadian number, the form shows an unchecked box wi
 organization (name filled in, versioned) and its links. The text is never in your code; when the API has none (texting is not
 available for you) the box stays hidden. A tick belongs to the number it was made for: change the number and the box is unchecked again.
 
-The form posts the inquiry to `app/api/inquiry`, a route of your own that sends it to the API from your server. That is deliberate: the
-API answers an accepted inquiry with a single-use opt-in token (`smsConsent`), only when the anti-bot check passed and the number can be
-texted, and the opt-in call needs it. The route passes the token to the opt-in call of the same request, makes no call when there is no
-token, and never sends the token to the browser, a log or a page. The opt-in is one request, never retried; a refused token is dropped
-quietly and never fails the inquiry. The route refuses browser requests that do not come from your own site, and it never tells the
-visitor anything about the number's messaging status. `app/api/sms-consent` only serves the consent text. The API counts these calls by
-your server's address, so keep the routes as they are.
+The whole opt-in runs in the visitor's browser: the API stores the caller's IP address and browser as the evidence of the consent, so a
+call relayed by your server would record the server's. The form reads the consent text from the API, posts the inquiry, and then, for a
+ticked box, posts the opt-in once with the single-use token the inquiry's answer carries (`smsConsent`; issued only when the anti-bot
+check passed and the number can be texted). It makes no call when there is no token or the token is for another wording than the one
+ticked, never retries (the token works once), gives up after eight seconds, and never shows, stores or logs the token. A failed opt-in
+never fails the inquiry or holds the form up. Your site's origin must be allowed on the key for these calls, as for the inquiry.
 
 ## Webhooks
 
