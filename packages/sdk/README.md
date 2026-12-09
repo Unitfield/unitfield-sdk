@@ -39,13 +39,14 @@ set no `cache` mode so the HTTP cache (or a framework's, via `fetchOptions`) app
 A form that asks for a phone number can offer an unchecked opt-in to texts. Show the API's own consent text (it carries the operator's
 name and a version), and record the choice only when the box was ticked, after the inquiry went through. The opt-in needs the single-use
 token the inquiry answer carries as `smsConsent` (`{ token, expiresAtUtc, disclosureVersion }`): the API issues it only for a verified
-inquiry that carried a US or Canadian number of an organization that can text, and it is `null` in every other case. With no token, make
-no call. A failed `record` must not fail the inquiry.
+inquiry that carried a US number of an organization that can text **and says the box was ticked** (`smsConsentVersion`, the `version` of the
+text shown next to it, sent only when it was ticked), and it is `null` in every other case. With no token, make no call. A failed `record`
+must not fail the inquiry.
 
 ```ts
 const disclosure = await storefront.smsConsent.disclosure(site.brand.slug); // { version, text, links }; NotFoundError: texting is off, hide the checkbox
 // Show disclosure.text and its links next to an unchecked box under the phone field. `ticked` is true only if the visitor checked it.
-const answer = await storefront.inquiries.create({ kind: "contact", name, email, phone, turnstileToken });
+const answer = await storefront.inquiries.create({ kind: "contact", name, email, phone, turnstileToken, ...(ticked ? { smsConsentVersion: disclosure.version } : {}) });
 if (ticked && answer.smsConsent && answer.smsConsent.disclosureVersion === disclosure.version) {
   try {
     await storefront.smsConsent.record({ org: site.brand.slug, phone, disclosureVersion: disclosure.version, consentToken: answer.smsConsent.token, email });
@@ -55,16 +56,18 @@ if (ticked && answer.smsConsent && answer.smsConsent.disclosureVersion === discl
 }
 ```
 
-Never call `record` for a box the visitor did not check. The API cannot see your form: it records what you send as the visitor's own consent, and a token comes back for every verified inquiry with a textable number, whether the box was ticked or not.
+Never call `record` for a box the visitor did not check. The API cannot see your form: it records what you send as the visitor's own consent. A token comes back only when the inquiry says the box was ticked (`smsConsentVersion`), so a form that ignores the tick gets none.
+
+`record` answers `{ recorded: true }`, the same for every recorded opt-in. It says nothing about the number, so never tell the visitor that texts are on.
 
 The token is single use and short lived: use it once, right after the inquiry, and never store it or put it in a page or a log. `record` sends exactly one
 request: it is never retried, and an `idempotencyKey` or `retry` option is ignored. A refused token (expired, used, or for another number or
 version) is a `ValidationError` with code `notifications/sms-consent/token-invalid`, the same answer for every cause; the visitor can send the
 form again. Only `source: "public_inquiry"` exists: there is no text opt-in on a rental application.
 
-Both calls are anonymous (no key is sent) and US and Canadian numbers only. **Make them, and the inquiry, from the visitor's browser,
+Both calls are anonymous (no key is sent) and US numbers only. **Make them, and the inquiry, from the visitor's browser,
 not from your server.** The API keeps the caller's IP address and user agent as the evidence of the consent, so a call relayed by your
-server would record the server's. It allows your key's origins on `consent/disclosure` and `consent/public` for that reason, as on the
+server would record the server's, so the API refuses a call with neither an `Origin` header nor a first-party signature (`422 notifications/sms-consent/browser-required`; the token stays usable). It allows your key's origins on `consent/disclosure` and `consent/public` for that reason, as on the
 storefront routes, and counts the inquiry limit per visitor address. The starter's inquiry form does exactly this: the inquiry, then the
 opt-in with an eight-second timeout, which never holds the form up.
 

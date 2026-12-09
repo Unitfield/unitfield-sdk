@@ -2524,6 +2524,12 @@
               "null",
               "string"
             ]
+          },
+          "smsConsentVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

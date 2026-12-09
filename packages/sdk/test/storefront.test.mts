@@ -361,12 +361,12 @@ test("tours.icsUrl builds the calendar address on the API origin, encoded", () =
 test("sms consent: the disclosure is read and the opt-in recorded anonymously, with the documented body", async () => {
   const disclosure = { version: "sms-consent-2026-11-07", text: "Text me updates from Acme.", links: [{ label: "Privacy Policy", url: "https://unitfield.com/privacy" }] };
   const { calls, fetch } = recorder((call) =>
-    call.method === "GET" ? Response.json(disclosure) : Response.json({ optedIn: true, optedOut: false, canText: true, requiresStartKeyword: false }),
+    call.method === "GET" ? Response.json(disclosure) : Response.json({ recorded: true }),
   );
   const client = createStorefrontClient({ baseUrl, publishableKey, fetch, headers: { authorization: "Bearer leaked" } });
   assert.deepEqual(await client.smsConsent.disclosure(" acme "), disclosure);
   const result = await client.smsConsent.record({ org: "acme", phone: " (619) 555-0142 ", disclosureVersion: disclosure.version, consentToken: " tok_single_use ", email: "ada@example.test" });
-  assert.equal(result.canText, true);
+  assert.deepEqual(result, { recorded: true }, "the same answer for every recorded opt-in: nothing about the number");
   assert.equal(calls[0].url.pathname, "/api/v1/notifications/sms/consent/disclosure");
   assert.equal(calls[0].url.searchParams.get("org"), "acme");
   assert.equal(calls[1].method, "POST");
@@ -403,6 +403,16 @@ test("the inquiry answer carries the opt-in token, or null", async () => {
   assert.deepEqual(withToken.smsConsent, smsConsent);
   answer = { status: "accepted", smsConsent: null };
   assert.equal((await client.inquiries.create(input)).smsConsent, null);
+});
+
+test("the inquiry carries smsConsentVersion to the API only when the caller sends it (the box was ticked)", async () => {
+  const { calls, fetch } = recorder(() => Response.json({ status: "accepted", smsConsent: null }, { status: 202 }));
+  const client = createStorefrontClient({ baseUrl, publishableKey, fetch });
+  const input = { kind: "contact" as const, name: "Ada", email: "ada@example.test", phone: "6195550142", turnstileToken: "t" };
+  await client.inquiries.create({ ...input, smsConsentVersion: "sms-consent-2026-11-07" });
+  await client.inquiries.create(input);
+  assert.equal(JSON.parse(String(calls[0].init.body)).smsConsentVersion, "sms-consent-2026-11-07");
+  assert.equal("smsConsentVersion" in JSON.parse(String(calls[1].init.body)), false, "an unticked box says nothing");
 });
 
 test("sms consent: the opt-in is one request, never retried, even with an idempotency key or a retry policy", async () => {

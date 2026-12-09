@@ -20,7 +20,7 @@ const grant = { token: TOKEN, expiresAtUtc: "2026-12-05T12:30:00Z", disclosureVe
 beforeEach(() => {
   readDisclosure.mockReset().mockResolvedValue(DISCLOSURE);
   createInquiry.mockReset().mockResolvedValue({ status: "accepted", smsConsent: grant });
-  record.mockReset().mockResolvedValue({ optedIn: true, optedOut: false, canText: true, requiresStartKeyword: false });
+  record.mockReset().mockResolvedValue({ recorded: true });
 });
 
 afterEach(() => {
@@ -46,7 +46,7 @@ const send = () => fireEvent.submit(screen.getByRole("button", { name: /send mes
 const sent = () => screen.findByRole("status");
 
 describe("the opt-in box", () => {
-  it("shows the API's text and links once a US or Canadian number is typed, read for the site's own organization", async () => {
+  it("shows the API's text and links once a US number is typed, read for the site's own organization", async () => {
     renderForm();
     expect(checkbox()).toBeNull();
     await showBox();
@@ -60,7 +60,7 @@ describe("the opt-in box", () => {
 
   it("stays hidden for numbers that cannot be texted", async () => {
     renderForm();
-    for (const value of ["+49 32 234 567", "876 555 0142", "619-555-CALL", "12345"]) {
+    for (const value of ["+49 32 234 567", "876 555 0142", "(416) 555-0142", "+1 604 555 0142", "619-555-CALL", "12345"]) {
       typePhone(value);
       await act(async () => {});
       expect(checkbox(), value).toBeNull();
@@ -127,6 +127,7 @@ describe("what a tick covers", () => {
     send();
     await sent();
     expect(createInquiry).toHaveBeenCalledOnce();
+    expect(createInquiry.mock.calls[0]![0]).not.toHaveProperty("smsConsentVersion");
     expect(record).not.toHaveBeenCalled();
   });
 
@@ -140,6 +141,8 @@ describe("what a tick covers", () => {
     expect(createInquiry).toHaveBeenCalledOnce();
     expect(createInquiry.mock.calls[0]![0]).toMatchObject({ kind: "contact", name: "Ada", email: "ada@example.test", phone: SAN_DIEGO, turnstileToken: "turnstile-not-configured" });
     expect(createInquiry.mock.calls[0]![0]).not.toHaveProperty("smsConsent");
+    // The tick goes with the inquiry as the version of the text it was made for: the API issues the token only for a ticked box.
+    expect(createInquiry.mock.calls[0]![0]).toMatchObject({ smsConsentVersion: "sms-v1" });
     await waitFor(() => expect(record).toHaveBeenCalledOnce());
     expect(record.mock.calls[0]![0]).toEqual({ org: "acme", phone: SAN_DIEGO, disclosureVersion: "sms-v1", consentToken: TOKEN, email: "ada@example.test" });
     expect(record.mock.calls[0]![1]).toMatchObject({ timeoutMs: expect.any(Number) });

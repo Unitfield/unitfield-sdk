@@ -78,14 +78,14 @@ that sends no key.
 
 ### Text-message opt-in
 
-Once a visitor types a US or Canadian number, the form shows an unchecked box with the consent text the API serves for your
+Once a visitor types a US number, the form shows an unchecked box with the consent text the API serves for your
 organization (name filled in, versioned) and its links. The text is never in your code; when the API has none (texting is not
 available for you) the box stays hidden. A tick belongs to the number it was made for: change the number and the box is unchecked again.
 
 The whole opt-in runs in the visitor's browser: the API stores the caller's IP address and browser as the evidence of the consent, so a
 call relayed by your server would record the server's. The form reads the consent text from the API, posts the inquiry, and then, for a
-ticked box, posts the opt-in once with the single-use token the inquiry's answer carries (`smsConsent`; issued only when the anti-bot
-check passed and the number can be texted). It makes no call when there is no token or the token is for another wording than the one
+ticked box, sends the tick with the inquiry (`smsConsentVersion`) and then posts the opt-in once with the single-use token the inquiry's answer
+carries (`smsConsent`; issued only when the anti-bot check passed, the box was ticked and the number can be texted). It makes no call when there is no token or the token is for another wording than the one
 ticked, never retries (the token works once), gives up after eight seconds, and never shows, stores or logs the token. A failed opt-in
 never fails the inquiry or holds the form up. Your site's origin must be allowed on the key for these calls, as for the inquiry.
 
