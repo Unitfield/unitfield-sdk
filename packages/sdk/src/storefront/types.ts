@@ -129,6 +129,11 @@ export type InquiryInput = {
    * accepted inquiry with nothing created.
    */
   turnstileToken: string;
+  /**
+   * Text-message opt-in: the `version` of the {@link SmsDisclosure} shown next to the box, sent **only when the visitor ticked it**. The
+   * answer carries `smsConsent` only for a ticked box whose version is the current one; without it `smsConsent` is `null`.
+   */
+  smsConsentVersion?: string;
 };
 
 /**
@@ -139,8 +144,8 @@ export type InquiryInput = {
 export type InquiryAccepted = Wire<Schemas["StorefrontInquiryAccepted"]>;
 
 /**
- * The opt-in token an accepted inquiry carries as `smsConsent`. It is issued only when the inquiry was verified and recorded and carried a
- * US or Canadian number of an organization that can text. Single use, short lived (`expiresAtUtc`), bound to that number and to
+ * The opt-in token an accepted inquiry carries as `smsConsent`. It is issued only when the inquiry was verified and recorded, the visitor
+ * ticked the box (`smsConsentVersion`) and it carried a US or Canadian number of an organization that can text. Single use, short lived (`expiresAtUtc`), bound to that number and to
  * `disclosureVersion`. Pass `token` to `smsConsent.record` as `consentToken` once, from the same browser, right after the inquiry; never store, show or log it.
  */
 export type SmsConsentGrant = { token: string; expiresAtUtc: string; disclosureVersion: string };
@@ -170,8 +175,11 @@ export type SmsConsentInput = {
   note?: string;
 };
 
-/** What recording the opt-in did. `requiresStartKeyword`: the carrier blocked this number after a STOP, and only the person texting START lifts that. */
-export type SmsConsentResult = { optedIn: boolean; optedOut: boolean; canText: boolean; requiresStartKeyword: boolean };
+/**
+ * The answer to a recorded opt-in: `{ recorded: true }`, the same for every one. It says nothing about the number: whoever typed it may not hold it,
+ * so whether it ever replied STOP to the organization is not theirs to learn. Never tell the visitor that texts are on.
+ */
+export type SmsConsentResult = { recorded: true };
 
 /*
  * Tours (`GET /tour-windows`, `POST /tours/view`, `POST /tours/answer`, `GET /tours/ics`). The shapes are the generated ones. The

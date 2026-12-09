@@ -10,11 +10,20 @@ type Lib = {
 const lib = (await import(path.join(import.meta.dirname, "..", "template", "lib", "sms-consent.ts"))) as Lib;
 
 describe("usPhone", () => {
-  it("accepts US and Canadian numbers in the usual spellings and normalizes them", () => {
-    for (const value of ["(619) 555-0142", "619-555-0142", "619.555.0142", "1 619 555 0142", "+1 (619) 555-0142", "+16195550142", " 6195550142 ", "416 555 0199"]) {
+  it("accepts US numbers in the usual spellings and normalizes them", () => {
+    for (const value of ["(619) 555-0142", "619-555-0142", "619.555.0142", "1 619 555 0142", "+1 (619) 555-0142", "+16195550142", " 6195550142 ", "212 555 0199", "(787) 555-0142"]) {
       expect(lib.usPhone(value), value).toMatch(/^\+1[2-9]\d{2}[2-9]\d{6}$/);
     }
     expect(lib.usPhone("(619) 555-0142")).toBe("+16195550142");
+  });
+
+  it("rejects Canadian numbers: the Text Messaging Terms cover US mobile numbers only", () => {
+    for (const value of ["416 555 0199", "(604) 555-0142", "+1 514 555 0142", "905-555-0142", "780.555.0142", "+14165550199"]) expect(lib.usPhone(value), value).toBeNull();
+  });
+
+  it("keeps US territories", () => {
+    expect(lib.usPhone("(787) 555-0142")).toBe("+17875550142");
+    expect(lib.usPhone("(671) 555-0142")).toBe("+16715550142");
   });
 
   it("rejects other countries, including the other +1 countries", () => {

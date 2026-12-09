@@ -413,6 +413,7 @@ export interface components {
             phone: null | string;
             picks?: null | components["schemas"]["StorefrontTourPick"][];
             preferredTimes: null | string[];
+            smsConsentVersion?: null | string;
             timeZone?: null | string;
             turnstileToken: null | string;
         };

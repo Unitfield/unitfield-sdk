@@ -3,15 +3,21 @@
  * caller's address and browser as the evidence of the consent, so it must be the visitor's, not your server's.
  */
 
-// North American area codes that are not in the United States or Canada (Caribbean countries share +1). The API's own check is the
-// number plan only, so these pass it; the form and the route keep them out because only US and Canadian numbers may be offered the box.
-const OTHER_NANP_AREA_CODES = new Set([
+// North American area codes that are not in the United States or its territories: Canada (the geographic codes, plus the non-geographic 600
+// and 622) and the Caribbean and Atlantic countries that share +1. The API's own check is the number plan only, so these pass it; the form
+// keeps them out because the Text Messaging Terms cover US mobile numbers only, so only a US number may be offered the box.
+const NON_US_AREA_CODES = new Set([
+  // Canada
+  "204", "226", "236", "249", "250", "257", "263", "289", "306", "343", "354", "365", "367", "368", "382", "403", "416", "418", "428", "431", "437", "438", "450",
+  "468", "474", "506", "514", "519", "548", "579", "581", "584", "587", "600", "604", "613", "622", "639", "647", "672", "683", "705", "709", "742", "753", "778",
+  "780", "782", "807", "819", "825", "867", "873", "879", "902", "905", "942",
+  // Caribbean and Atlantic
   "242", "246", "264", "268", "284", "345", "441", "473", "649", "658", "664", "721", "758", "767", "784", "809", "829", "849", "868", "869", "876",
 ]);
 
 /**
- * The number as `+1XXXXXXXXXX` when it is a US or Canadian number, otherwise `null`. Digits, spaces, dots, dashes and brackets are
- * allowed; letters or any other country code are not.
+ * The number as `+1XXXXXXXXXX` when it is a US number (the US territories count), otherwise `null`: a Canadian or Caribbean number is not one. Digits,
+ * spaces, dots, dashes and brackets are allowed; letters or any other country code are not.
  */
 export function usPhone(value: string): string | null {
   const text = value.trim();
@@ -22,7 +28,7 @@ export function usPhone(value: string): string | null {
   if (text.startsWith("+") && !withCountryCode) return null;
   const national = withCountryCode ? digits.slice(1) : digits;
   if (!/^[2-9]\d{2}[2-9]\d{6}$/.test(national)) return null;
-  if (OTHER_NANP_AREA_CODES.has(national.slice(0, 3))) return null;
+  if (NON_US_AREA_CODES.has(national.slice(0, 3))) return null;
   return `+1${national}`;
 }
 

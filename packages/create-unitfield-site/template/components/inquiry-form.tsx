@@ -18,7 +18,7 @@ type Status = { state: "idle" } | { state: "sending" } | { state: "sent" } | { s
 const PLACEHOLDER_TOKEN = "turnstile-not-configured";
 
 // Text-message opt-in. The consent text comes from the API (read from this browser), never from this file; if it is not there, the
-// checkbox stays hidden and the form works as before. Only US and Canadian numbers can be texted (lib/sms-consent.ts). A tick belongs to
+// checkbox stays hidden and the form works as before. Only US numbers are offered the box (lib/sms-consent.ts). A tick belongs to
 // the number and the wording it was made for: change either and the box is unchecked again.
 //
 // The inquiry and the opt-in are both sent from the visitor's browser, never relayed by your server: the API keeps the caller's address
@@ -116,6 +116,8 @@ export function InquiryForm({ mode, org, listingPublicId, listingTitle }: { mode
         ...(listingPublicId ? { listingPublicId } : {}),
         ...(kind === "tour" && preferred ? { preferredTimes: [preferred] } : {}),
         turnstileToken,
+        // The tick, as the version of the text it was made for, only when the box was ticked: the API issues the opt-in token for nothing else.
+        ...(consent ? { smsConsentVersion: consent.version } : {}),
       });
       setStatus({ state: "sent" });
       // The visitor is done here: the opt-in runs on its own and never holds the form on "Sending…". No token, no call: a token is issued
