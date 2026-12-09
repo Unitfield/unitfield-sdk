@@ -145,7 +145,7 @@ export type InquiryAccepted = Wire<Schemas["StorefrontInquiryAccepted"]>;
 
 /**
  * The opt-in token an accepted inquiry carries as `smsConsent`. It is issued only when the inquiry was verified and recorded, the visitor
- * ticked the box (`smsConsentVersion`) and it carried a US number of an organization that can text. Single use, short lived (`expiresAtUtc`), bound to that number and to
+ * ticked the box (`smsConsentVersion`) and it carried a US or Canadian number of an organization that can text. Single use, short lived (`expiresAtUtc`), bound to that number and to
  * `disclosureVersion`. Pass `token` to `smsConsent.record` as `consentToken` once, from the same browser, right after the inquiry; never store, show or log it.
  */
 export type SmsConsentGrant = { token: string; expiresAtUtc: string; disclosureVersion: string };
@@ -160,7 +160,7 @@ export type SmsDisclosure = { version: string; text: string; links: { label: str
 export type SmsConsentInput = {
   /** The organization's slug (`site.brand.slug`) or id. */
   org: string;
-  /** The number the visitor typed. US numbers only; anything else is a `ValidationError`. */
+  /** The number the visitor typed. US and Canadian numbers only; anything else is a `ValidationError`. */
   phone: string;
   /** `version` of the {@link SmsDisclosure} the visitor saw next to the box they ticked. */
   disclosureVersion: string;
